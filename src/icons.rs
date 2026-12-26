@@ -33,7 +33,11 @@ unsafe fn shell_image(path: &str) -> Option<RgbaImage> {
         .ok()?;
     let handle = bitmap.0 as HBITMAP;
     let mut info: BITMAP = zeroed();
-    GetObjectW(handle, size_of::<BITMAP>() as i32, (&mut info as *mut BITMAP).cast());
+    GetObjectW(
+        handle,
+        size_of::<BITMAP>() as i32,
+        (&mut info as *mut BITMAP).cast(),
+    );
     let (w, h) = (info.bmWidth, info.bmHeight.abs());
     let mut pixels = vec![0u8; (w * h * 4).max(0) as usize];
     let mut header: BITMAPINFO = zeroed();
@@ -43,7 +47,15 @@ unsafe fn shell_image(path: &str) -> Option<RgbaImage> {
     header.bmiHeader.biPlanes = 1;
     header.bmiHeader.biBitCount = 32;
     let dc = CreateCompatibleDC(null_mut());
-    let lines = GetDIBits(dc, handle, 0, h as u32, pixels.as_mut_ptr().cast(), &mut header, DIB_RGB_COLORS);
+    let lines = GetDIBits(
+        dc,
+        handle,
+        0,
+        h as u32,
+        pixels.as_mut_ptr().cast(),
+        &mut header,
+        DIB_RGB_COLORS,
+    );
     DeleteDC(dc);
     DeleteObject(handle);
     if lines == 0 {
@@ -88,8 +100,15 @@ fn scan(dir: &Path, depth: u8, out: &mut Vec<(String, String)>) {
             if depth < 4 {
                 scan(&path, depth + 1, out);
             }
-        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
-            let name = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        } else if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
+            let name = path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             let low = name.to_lowercase();
             if !low.contains("uninstall") && !low.contains("удал") {
                 out.push((name, path.to_string_lossy().to_string()));
@@ -103,7 +122,11 @@ fn installed() -> Vec<(String, String)> {
     let mut out = vec![];
     for root in ["ProgramData", "APPDATA"] {
         if let Some(dir) = std::env::var_os(root) {
-            scan(&PathBuf::from(dir).join(r"Microsoft\Windows\Start Menu\Programs"), 0, &mut out);
+            scan(
+                &PathBuf::from(dir).join(r"Microsoft\Windows\Start Menu\Programs"),
+                0,
+                &mut out,
+            );
         }
     }
     out.sort_by_key(|(name, _)| name.to_lowercase());
@@ -117,6 +140,7 @@ pub struct Launchpad {
     /// Opened from "pin": a click pins instead of launching.
     pub pick: bool,
     pub page: usize,
+    pub query: String,
     pub apps: Vec<(String, String, Option<Icon>)>,
     job: Option<std::thread::JoinHandle<Vec<Option<Icon>>>>,
 }
@@ -124,6 +148,7 @@ impl Launchpad {
     pub fn show(&mut self, pick: bool) {
         self.open = true;
         self.pick = pick;
+        self.query.clear();
         self.page = 0;
         // Rescan on every opening so new programs appear; keep loaded icons.
         if self.job.is_none() {
@@ -136,11 +161,19 @@ impl Launchpad {
                     (n, p, icon)
                 })
                 .collect();
-            let missing = self.apps.iter().filter(|a| a.2.is_none()).map(|a| a.1.clone()).collect();
+            let missing = self
+                .apps
+                .iter()
+                .filter(|a| a.2.is_none())
+                .map(|a| a.1.clone())
+                .collect();
             self.job = Some(load_all(missing));
         }
     }
     /// True when icons have just arrived.
+    pub fn waiting(&self) -> bool {
+        self.open && self.job.is_some()
+    }
     pub fn poll(&mut self) -> bool {
         if !self.job.as_ref().is_some_and(|j| j.is_finished()) {
             return false;
@@ -153,37 +186,78 @@ impl Launchpad {
         }
         true
     }
+    pub fn matches(&self) -> Vec<usize> {
+        let q = self.query.to_lowercase();
+        self.apps
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| q.is_empty() || a.0.to_lowercase().contains(&q))
+            .map(|(i, _)| i)
+            .collect()
+    }
     pub fn pages(&self) -> usize {
-        self.apps.len().div_ceil(PER_PAGE).max(1)
+        self.matches().len().div_ceil(PER_PAGE).max(1)
     }
     pub fn turn(&mut self, forward: bool) {
         let last = self.pages() - 1;
-        self.page = if forward { (self.page + 1).min(last) } else { self.page.saturating_sub(1) };
+        self.page = if forward {
+            (self.page + 1).min(last)
+        } else {
+            self.page.saturating_sub(1)
+        };
     }
 }
 
 impl Desk {
     pub fn launchpad(&mut self, w: i32, h: i32) {
         self.hits.push(([0, 0, w, h], CloseLaunchpad));
-        self.s.rect([0, 0, w, h], 0x171923, 0);
-        let title = if self.pad.pick { "Выберите приложения для дока" } else { "Приложения" };
-        self.s.label([0, 34, w, 36], title, 26, 0xffffff);
-        self.s.label(
-            [0, 72, w, 24],
-            if self.pad.pick {
-                "Нажмите, чтобы закрепить или открепить"
+        self.material([0, 0, w, h], 0, 0x0d1021, 0.5);
+        let matches = self.pad.matches();
+        let search = [w / 2 - 203, 35, 406, 42];
+        self.material(search, 15, 0x282837, 0.22);
+        self.hits.push((search, Noop));
+        self.s
+            .glyph([search[0] + 8, 35, 34, 42], '\u{e721}', 17, 0xffffff);
+        self.s.text(
+            [search[0] + 46, 35, 341, 42],
+            if self.pad.query.is_empty() {
+                "Поиск приложений"
             } else {
-                "Нажмите, чтобы открыть. Правая кнопка: закрепить в доке"
+                &self.pad.query
             },
-            13,
-            0x9da1b0,
+            16,
+            if self.pad.query.is_empty() {
+                0xc9c9dc
+            } else {
+                0xffffff
+            },
+            false,
+            false,
         );
+        let tip = if !self.status.is_empty() {
+            &self.status
+        } else if self.pad.pick {
+            "Выберите приложения для Dock"
+        } else {
+            "Enter открывает первое приложение · Правая кнопка закрепляет в Dock"
+        };
+        self.s.label([0, 82, w, 23], tip, 12, 0xe4e4ee);
+        if matches.is_empty() {
+            self.s.label(
+                [0, h / 2 - 20, w, 40],
+                "Приложения не найдены",
+                20,
+                0xffffff,
+            );
+        }
         let (cw, ch) = (((w - 160) / 6).min(190), ((h - 250) / 4).min(150));
         let left = (w - cw * 6) / 2;
         let first = self.pad.page * PER_PAGE;
         let size = (ch - 54).clamp(48, 84);
         for k in 0..PER_PAGE {
-            let index = first + k;
+            let Some(&index) = matches.get(first + k) else {
+                break;
+            };
             let Some((name, path, _)) = self.pad.apps.get(index) else {
                 break;
             };
@@ -204,20 +278,37 @@ impl Desk {
             }
             if pinned {
                 self.s.rect([r[0] + n - 16, r[1] - 4, 20, 20], 0x0a84ff, 10);
-                self.s.glyph([r[0] + n - 16, r[1] - 4, 20, 20], '\u{E73E}', 11, 0xffffff);
+                self.s
+                    .glyph([r[0] + n - 16, r[1] - 4, 20, 20], '\u{E73E}', 11, 0xffffff);
             }
-            self.s.text([x + 10, y + size + 18, cw - 20, 22], &name, 13, 0xf5f6fb, true, false);
+            self.s.text(
+                [x + 10, y + size + 18, cw - 20, 22],
+                &name,
+                13,
+                0xf5f6fb,
+                true,
+                false,
+            );
         }
         let pages = self.pad.pages();
         let dots = (w - pages as i32 * 18) / 2;
         for p in 0..pages {
             let x = dots + p as i32 * 18;
             self.hits.push(([x, h - 104, 18, 18], Page(p)));
-            let color = if p == self.pad.page { 0xffffff } else { 0x5b5f6e };
+            let color = if p == self.pad.page {
+                0xffffff
+            } else {
+                0x5b5f6e
+            };
             self.s.rect([x + 5, h - 99, 8, 8], color, 4);
         }
         self.btn([w / 2 - 190, h - 68, 180, 36], "Другой файл…", Pin, false);
-        self.btn([w / 2 + 10, h - 68, 180, 36], "Готово", CloseLaunchpad, true);
+        self.btn(
+            [w / 2 + 10, h - 68, 180, 36],
+            "Готово",
+            CloseLaunchpad,
+            true,
+        );
     }
     /// Pins or unpins one program.
     pub unsafe fn toggle_pin(&mut self, path: String) {

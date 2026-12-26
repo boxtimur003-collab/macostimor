@@ -141,7 +141,8 @@ impl Surface {
             let dst = &mut buf[(dy * sw + dx) as usize];
             let keep = 255 - alpha;
             let under = if *dst == EMPTY { 0 } else { *dst };
-            let channel = |c: u32, shift: u32| (c + ((under >> shift) & 255) * keep / 255).min(255) << shift;
+            let channel =
+                |c: u32, shift: u32| (c + ((under >> shift) & 255) * keep / 255).min(255) << shift;
             *dst = channel(red, 16) | channel(green, 8) | channel(blue, 0);
         }
     }

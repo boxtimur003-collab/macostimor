@@ -36,4 +36,5 @@ Name: "{autodesktop}\Timor"; Filename: "{app}\Timor.exe"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "TimorDesktop"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
-Filename: "{app}\Timor.exe"; Description: "Запустить Timor"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Timor.exe"; Description: "Запустить Timor"; Flags: nowait postinstall skipifsilent unchecked
+

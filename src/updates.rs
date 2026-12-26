@@ -1,7 +1,7 @@
 use super::*;
 use crate::online;
-use std::sync::mpsc::{Receiver, TryRecvError};
 use sha2::{Digest, Sha256};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::{
     io::{self, Write},
     path::Path,
@@ -140,10 +140,28 @@ fn latest(dir: &Path, other: bool) -> Option<PathBuf> {
         .rev()
         .find(|p| fs::read_to_string(p.join("version.txt")).is_ok_and(|v| !other || v != VERSION))
 }
-fn legacy() -> Option<PathBuf> {
+fn bundled(file: &Path, v: &str) -> bool {
+    if v == "0.4.0" {
+        return validate_legacy(file);
+    }
+    v == "0.7.0"
+        && file.metadata().is_ok_and(|m| m.len() == 6348288)
+        && fs::read(file).is_ok_and(|b| {
+            format!("{:X}", Sha256::digest(b))
+                == "FA1571A6C061D2AA257CF9E8CA624B1480FF8EA690AEC555107BD21D1FFD5B5D"
+        })
+}
+fn legacy() -> Option<(String, PathBuf)> {
     let exe = std::env::current_exe().ok()?;
     let p = exe.parent()?.join("Previous").join("Timor.exe");
-    p.is_file().then_some(p)
+    let version = if bundled(&p, "0.7.0") {
+        "0.7.0"
+    } else if bundled(&p, "0.4.0") {
+        "0.4.0"
+    } else {
+        return None;
+    };
+    Some((version.into(), p))
 }
 fn validate_legacy(file: &Path) -> bool {
     file.metadata().is_ok_and(|x| x.len() == 5628928)
@@ -187,14 +205,26 @@ pub fn redirect(args: &[String]) -> bool {
     let mut child = match Command::new(target).arg("--direct").spawn() {
         Ok(child) => child,
         Err(_) => {
-            unsafe { startup_error("active-release-spawn-failed", "Не удалось запустить выбранный выпуск. Откроется исходный Timor.", None); }
+            unsafe {
+                startup_error(
+                    "active-release-spawn-failed",
+                    "Не удалось запустить выбранный выпуск. Откроется исходный Timor.",
+                    None,
+                );
+            }
             return false;
         }
     };
     for _ in 0..120 {
         match child.try_wait() {
             Ok(Some(_)) => {
-                unsafe { startup_error("active-release-exited", "Выбранный выпуск закрылся до появления окна. Откроется исходный Timor.", None); }
+                unsafe {
+                    startup_error(
+                        "active-release-exited",
+                        "Выбранный выпуск закрылся до появления окна. Откроется исходный Timor.",
+                        None,
+                    );
+                }
                 return false;
             }
             Ok(None) => {}
@@ -214,15 +244,21 @@ pub fn redirect(args: &[String]) -> bool {
     }
     // A child whose status is unknown may still be starting. Do not kill it,
     // start a duplicate, change active.txt, or skip the file check.
-    unsafe { startup_error("active-release-not-confirmed", "Не получено подтверждение появления окна выбранного выпуска. Другая копия не будет запущена. Если Timor не появится, закройте его и запустите исходный EXE с параметром --direct.", None); }
+    unsafe {
+        startup_error("active-release-not-confirmed", "Не получено подтверждение появления окна выбранного выпуска. Другая копия не будет запущена. Если Timor не появится, закройте его и запустите исходный EXE с параметром --direct.", None);
+    }
     true
 }
 pub fn finish(next: (String, PathBuf)) {
     let (ver, file) = next;
     let result = (|| -> io::Result<()> {
-        if ver == "0.4.0" {
-            if !validate_legacy(&file) {
-                return Err(fail("Не удалось проверить версию 0.4"));
+        let temporary = file
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|s| s == "Previous");
+        if temporary {
+            if !bundled(&file, &ver) {
+                return Err(fail("Не удалось проверить предыдущую версию"));
             }
         } else if !intact(&file, &ver) {
             return Err(fail("Изменился файл обновления"));
@@ -240,7 +276,7 @@ pub fn finish(next: (String, PathBuf)) {
                 if !hw.is_null() && IsWindowVisible(hw) != 0 {
                     GetWindowThreadProcessId(hw, &mut pid);
                     if pid == child.id() {
-                        if ver != "0.4.0" {
+                        if !temporary {
                             atomic(&path().join("active.txt"), ver.as_bytes())?;
                         }
                         return Ok(());
@@ -312,7 +348,7 @@ impl Center {
                     p.join("Timor.exe"),
                 ))
             })
-            .or_else(|| legacy().map(|f| ("0.4.0".into(), f)));
+            .or_else(legacy);
         self.last = latest(&dir, false)
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| "Копий пока нет".into());
@@ -335,6 +371,12 @@ impl Desk {
         let dir = path();
         match n {
             0 => {
+                if online::REPOSITORY.is_none() {
+                    return Ok(
+                        "Сборка без привязки к GitHub. Используйте выпуск из своего репозитория."
+                            .into(),
+                    );
+                }
                 self.center.check_online();
                 return Ok("Проверяется репозиторий…".into());
             }
@@ -354,16 +396,22 @@ impl Desk {
                 if n != 2 && !newer(&v) {
                     return Err(fail("Эта версия уже установлена или старше текущей"));
                 }
-                let old = v == "0.4.0";
+                let old = file
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|s| s == "Previous");
                 let msg = if old {
-                    "Открыть Timor 0.4.0 на один сеанс? Текущая версия останется основной. Перед запуском будут сохранены программа, настройки и заметка.".to_string()
+                    format!("Открыть Timor {v} на один сеанс? Текущая версия останется основной. Перед запуском будут сохранены программа, настройки и заметка.")
                 } else {
                     format!("Перейти на Timor {v}? Программа перезапустится с текущими настройками. Сначала будет создана резервная копия.")
                 };
                 if !confirm(hw, &msg) {
                     return Ok(String::new());
                 }
-                let target = if old && validate_legacy(&file) {
+                let target = if old {
+                    if !bundled(&file, &v) {
+                        return Err(fail("Файл предыдущей версии изменён"));
+                    }
                     (v.clone(), file)
                 } else {
                     stage(&dir, &file, &v)?
@@ -396,7 +444,7 @@ impl Desk {
                     return Err(fail("Выберите desktop.json в папке резервных копий Timor"));
                 }
                 let data = fs::read(&p)?;
-                let _: Config = serde_json::from_slice(&data)?;
+                decode_config(&data).ok_or_else(|| fail("Не удалось прочитать профиль"))?;
                 let note = p.with_file_name("note.txt");
                 let note = if note.try_exists()? {
                     Some(fs::read(note)?)

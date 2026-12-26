@@ -5,7 +5,7 @@ const WHITE: u32 = 0xf5f6fb;
 impl Desk {
     pub fn btn(&mut self, r: R, text: &str, a: Act, on: bool) {
         self.hits.push((r, a));
-        let c = THEMES[self.profile().color];
+        let c = 0x1678ef;
         self.s.rect(
             r,
             if on {
@@ -13,11 +13,11 @@ impl Desk {
             } else if self.hover == Some(a) {
                 0x393e4d
             } else {
-                0x22252e
+                0x414147
             },
             9,
         );
-        self.s.label(r, text, 13, if on { 0x101116 } else { WHITE });
+        self.s.label(r, text, 13, WHITE);
     }
     pub fn bounds(&self, i: usize) -> R {
         let [mut x, y, _] = if i == 6 {
@@ -66,7 +66,7 @@ impl Desk {
         self.levels.rotate_left(1);
         self.levels[59] = peak;
         // Cache widget surfaces separately from the animated audio meter.
-        let quiet = self.drag.is_none() && self.eq_drag.is_none();
+        let quiet = self.drag.is_none() && self.eq_drag.is_none() && self.shell.moving.is_none();
         let reuse = quiet && !self.cached.is_empty();
         let music = self.levels.iter().any(|&v| v > 0.015);
         if !quiet {
@@ -132,7 +132,12 @@ impl Desk {
             for (i, line) in &self.cached {
                 buf[*i..*i + line.len()].copy_from_slice(line);
             }
-            if music && !self.clock && !self.open && !self.pad.open {
+            if music
+                && !self.clock
+                && self.front().is_none()
+                && self.shell.menu.is_none()
+                && !self.pad.open
+            {
                 let (w, _) = self.size();
                 if self.profile().cards[2][2] != 0 {
                     let [x, y, a, _] = self.bounds(2);
@@ -197,7 +202,13 @@ impl Desk {
             let r = self.bounds(i);
             let [x, y, a, b] = r;
             self.hits.push((r, Drag(i)));
-            self.glass(r, 15);
+            self.shadow(r, 23);
+            self.material(
+                r,
+                23,
+                0x151725,
+                [0.48, 0.34, 0.21, 0.10][self.c.dim.min(3) as usize],
+            );
             match i {
                 0 => self.memory(x, y, a, accent),
                 1 => self.timer(x, y, a, accent),
@@ -228,13 +239,17 @@ impl Desk {
             return;
         }
         self.custom_card(&clock, &date);
+        for i in [1 - self.shell.top, self.shell.top] {
+            if self.visible(i) {
+                self.window(i);
+            }
+        }
         self.top(w, &clock, &date, accent);
         self.dock(w, h);
         if self.island {
+            self.hits.push(([0, 33, w, h - 33], Dismiss));
             self.island_panel(w, accent);
         }
-        if self.open {
-            self.settings(w);
-        }
+        self.popup(w);
     }
 }

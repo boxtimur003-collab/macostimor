@@ -102,11 +102,13 @@ fn icon(n: usize) -> Vec<u8> {
                     // Distance to a segment gives the letter rounded ends.
                     let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
                         let (dx, dy) = (x1 - x0, y1 - y0);
-                        let k = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+                        let k =
+                            (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
                         ((x - x0 - k * dx).powi(2) + (y - y0 - k * dy).powi(2)).sqrt()
                     };
                     let stroke = if n <= 24 { 22. } else { 17. };
-                    if line(72., 76., 184., 76.) <= stroke || line(128., 76., 128., 192.) <= stroke {
+                    if line(72., 76., 184., 76.) <= stroke || line(128., 76., 128., 192.) <= stroke
+                    {
                         rgb = [255., 255., 255.];
                     }
                     if (x - 188.).powi(2) + (y - 184.).powi(2) <= 22. * 22. {

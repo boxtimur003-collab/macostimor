@@ -10,13 +10,13 @@ pub const PRESETS: [[i8; 10]; 8] = [
     [3, 2, 1, 2, -1, -1, 1, 2, 3, 3],
     [3, 2, 1, 0, -1, 0, 1, 2, 3, 2],
 ];
-const TITLES: [&str; 5] = ["Орбита", "Северное сияние", "Аркада", "Прилив", "Горизонт"];
+const TITLES: [&str; 5] = ["Призма", "Северное сияние", "Аркада", "Прилив", "Горизонт"];
 const TABS: [&str; 9] = [
     "Профили",
     "Обои",
     "Оформление",
     "Виджеты",
-    "Нижняя панель",
+    "Dock",
     "Плеер",
     "Эквалайзер",
     "Система",
@@ -29,9 +29,9 @@ impl Desk {
         self.s.rect(
             [x, y, 556, 63],
             if self.hover == Some(a) {
-                0x2d303c
+                0x393941
             } else {
-                0x22232c
+                0x313137
             },
             11,
         );
@@ -41,11 +41,7 @@ impl Desk {
             .text([x + 17, y + 32, 458, 22], subtitle, 12, D, false, false);
         self.s.rect(
             [x + 493, y + 19, 46, 25],
-            if on {
-                THEMES[self.profile().color]
-            } else {
-                0x41444d
-            },
+            if on { 0x1682ff } else { 0x41444d },
             13,
         );
         self.s
@@ -66,7 +62,7 @@ impl Desk {
             let p = crate::Profile::new(i);
             let mut s = unsafe { Surface::new(340, 190) };
             let v = if i == 0 {
-                vec![0x030304; 340 * 190]
+                prism::wallpaper(340, 190)
             } else {
                 art::sky(i, 340, 190)
             };
@@ -101,7 +97,9 @@ impl Desk {
         }
     }
     pub fn move_eq(&mut self, i: usize, y: i32) {
-        let top = (self.size().1 - 562) / 2 + 184;
+        let ([_, wy, ..], scale) = self.window_rect(0);
+        let y = ((y - wy) as f32 / scale).round() as i32;
+        let top = 184;
         let g = (((top + 71 - y) as f32 / 71.) * 9.).round().clamp(-9., 9.) as i8;
         if self.c.gains[i] != g {
             self.c.gains[i] = g;
@@ -110,82 +108,69 @@ impl Desk {
             }
         }
     }
-    pub fn settings(&mut self, w: i32) {
-        let h = self.size().1;
-        let left = (w - 812) / 2;
-        let y = (h - 562) / 2;
+    pub fn settings(&mut self, left: i32, y: i32) {
         let c = THEMES[self.profile().color];
         let x = left + 227;
-        self.s.rect([left - 3, y - 3, 818, 568], 0x0a0a0f, 22);
-        self.s.rect([left, y, 812, 562], 0x454650, 19);
-        self.s.rect([left + 1, y + 1, 810, 560], 0x15161e, 18);
-        self.s.rect([left + 1, y + 1, 195, 560], 0x1e202b, 18);
-        self.s.rect([left + 174, y + 1, 23, 560], 0x1e202b, 0);
-        self.s.rect([left + 197, y + 1, 1, 560], 0x343542, 0);
-        self.hits.push(([left, y, 812, 562], Noop));
-        tray::logo(&mut self.s, left + 18, y + 15, 37);
-        self.s
-            .text([left + 63, y + 16, 118, 32], "Timor", 23, W, false, true);
         self.s.text(
-            [left + 22, y + 62, 146, 23],
-            "ОФОРМЛЕНИЕ",
-            10,
+            [left + 19, y + 60, 155, 25],
+            "Рабочий стол",
+            12,
             D,
             false,
             true,
         );
-        self.link([left + 767, y + 14, 31, 31], "×", Settings, 20, D);
+        self.s.text(
+            [left + 19, y + 284, 155, 25],
+            "Звук и система",
+            12,
+            D,
+            false,
+            true,
+        );
         for (i, label) in TABS.iter().enumerate() {
-            let top = y + 94 + i as i32 * 38 + if i >= 5 { 34 } else { 0 };
+            let top = y + 91 + i as i32 * 37 + if i >= 5 { 36 } else { 0 };
             let active = self.tab as usize == i;
             let a = Tab(i as u8);
+            let r = [left + 10, top, 177, 34];
             if active || self.hover == Some(a) {
-                self.s.rect(
-                    [left + 11, top, 174, 36],
-                    if active {
-                        mix(0x2b2c37, c, 0.12)
-                    } else {
-                        0x292c37
-                    },
-                    8,
-                );
+                self.s.rect(r, if active { 0x1378ee } else { 0x494958 }, 8);
             }
-            if active {
-                self.s.rect([left + 12, top + 9, 3, 18], c, 2);
-            }
+            let col = [
+                0x347df9, 0x04af99, 0xf55082, 0xec9224, 0x7867ed, 0xf42b56, 0x9b59f3, 0x8e94a4,
+                0x2cab6a,
+            ][i];
+            let icon = [left + 17, top + 6, 22, 22];
+            self.s.squircle(icon, mix(col, 0xffffff, 0.22), col);
             self.s.glyph(
-                [left + 21, top, 26, 36],
+                icon,
                 [
-                    '\u{E716}', '\u{EB9F}', '\u{E790}', '\u{F0E2}', '\u{E90E}', '\u{E8D6}',
-                    '\u{E9E9}', '\u{E713}', '\u{E895}',
+                    '\u{e716}', '\u{eb9f}', '\u{e790}', '\u{e80a}', '\u{e90e}', '\u{e8d6}',
+                    '\u{e9e9}', '\u{e713}', '\u{e895}',
                 ][i],
-                16,
-                if active { c } else { D },
-            );
-            self.s.text(
-                [left + 55, top, 136, 36],
-                label,
                 14,
-                if active { W } else { 0xc2c5d0 },
-                false,
-                active,
+                W,
             );
-            self.hits.push(([left + 11, top, 174, 36], a));
+            self.s
+                .text([left + 48, top, 135, 34], label, 14, W, false, active);
+            self.hits.push((r, a));
         }
+        self.s.rect([left + 18, y + 477, 160, 1], 0x595765, 0);
+        tray::logo(&mut self.s, left + 21, y + 505, 30);
+        self.s
+            .text([left + 62, y + 498, 120, 23], "Timor", 15, W, false, true);
         self.s.text(
-            [left + 22, y + 287, 155, 20],
-            "МУЗЫКА И СИСТЕМА",
-            10,
+            [left + 62, y + 519, 120, 19],
+            updates::VERSION,
+            12,
             D,
             false,
-            true,
+            false,
         );
-        self.s.rect([left + 17, y + 478, 161, 1], 0x3c3d47, 0);
-        self.link([left + 16, y + 495, 158, 37], "Выйти из Timor", Quit, 13, D);
+        self.hits.push(([left + 11, y + 489, 175, 62], Tab(8)));
         self.s.text(
-            [x, y + 21, 455, 39],
+            [x, y + 9, 456, 37],
             TABS[self.tab as usize],
-            26,
+            19,
             W,
             false,
             true,
@@ -196,8 +181,18 @@ impl Desk {
                 let i = self.c.current;
                 self.s
                     .bitmap([x, y + 81, 322, 180], &self.thumbs[i], 340, 190);
-                self.s
-                    .text([x + 343, y + 88, 209, 38], TITLES[i], 20, W, false, true);
+                self.s.text(
+                    [x + 343, y + 88, 209, 38],
+                    if i == 0 && self.profile().scene == 0 {
+                        "Орбита"
+                    } else {
+                        TITLES[i]
+                    },
+                    20,
+                    W,
+                    false,
+                    true,
+                );
                 self.s.text(
                     [x + 344, y + 128, 205, 20],
                     "Текущий профиль",
@@ -254,11 +249,11 @@ impl Desk {
                     self.s.rect(
                         [a, b, 176, 77],
                         if active {
-                            mix(0x22232c, c, 0.22)
+                            mix(0x313137, c, 0.22)
                         } else if self.hover == Some(Scene(i)) {
                             0x333643
                         } else {
-                            0x22232c
+                            0x313137
                         },
                         10,
                     );
@@ -283,7 +278,19 @@ impl Desk {
                             if active { c } else { 0xaeb4c9 },
                         );
                     }
-                    self.s.label([a, b + 45, 176, 25], SCENES[i], 13, W);
+                    self.s.label(
+                        [a, b + 45, 176, 25],
+                        if i == 11
+                            && (self.c.current == 0 || self.profile().prism)
+                            && self.profile().wall.is_empty()
+                        {
+                            "Призма"
+                        } else {
+                            SCENES[i]
+                        },
+                        13,
+                        W,
+                    );
                     self.hits.push(([a, b, 176, 77], Scene(i)));
                 }
                 self.btn(
@@ -306,7 +313,7 @@ impl Desk {
                     let b = y + 125 + (i / 10) as i32 * 49;
                     if *tint == c {
                         self.s.rect([a - 3, b - 3, 39, 39], W, 20);
-                        self.s.rect([a - 1, b - 1, 35, 35], 0x171820, 18);
+                        self.s.rect([a - 1, b - 1, 35, 35], 0x242429, 18);
                     }
                     self.s.rect([a, b, 33, 33], *tint, 17);
                     self.hits.push(([a, b, 34, 34], Color(i)));
@@ -429,11 +436,7 @@ impl Desk {
                     Plain,
                 );
                 self.btn([x, y + 265, 240, 36], "Закрепить приложение", Pin, false);
-                self.sub(
-                    x,
-                    y + 315,
-                    "Правая кнопка по значку в доке убирает его.",
-                );
+                self.sub(x, y + 315, "Правая кнопка по значку в доке убирает его.");
             }
             5 => {
                 self.cover([x, y + 79, 110, 110], c);
@@ -499,7 +502,7 @@ impl Desk {
                         "Резервный режим плеера. Эквалайзер недоступен."
                     },
                 );
-                self.s.rect([x, y + 109, 556, 273], 0x20212a, 13);
+                self.s.rect([x, y + 109, 556, 273], 0x303036, 13);
                 for i in 0..10 {
                     let a = x + 36 + i as i32 * 54;
                     let g = self.c.gains[i];
@@ -556,7 +559,7 @@ impl Desk {
                 );
             }
             8 => {
-                self.s.rect([x, y + 78, 555, 91], 0x22232c, 13);
+                self.s.rect([x, y + 78, 555, 91], 0x313137, 13);
                 tray::logo(&mut self.s, x + 17, y + 92, 62);
                 self.s.text(
                     [x + 97, y + 94, 444, 28],
@@ -587,8 +590,7 @@ impl Desk {
                         .as_ref()
                         .map(|(v, _)| format!("Доступна версия {v}"))
                         .unwrap_or_else(|| {
-                            "Обновления берутся только из репозитория этой сборки."
-                                .into()
+                            "Обновления берутся только из репозитория этой сборки.".into()
                         }),
                 );
                 if self.center.offers_download() {
@@ -612,8 +614,12 @@ impl Desk {
                 if let Some(v) = previous {
                     self.btn(
                         [x + 370, y + 312, 185, 35],
-                        &if v == "0.4.0" {
-                            "Открыть 0.4.0".into()
+                        &if self.center.previous.as_ref().is_some_and(|(_, p)| {
+                            p.parent()
+                                .and_then(std::path::Path::file_name)
+                                .is_some_and(|s| s == "Previous")
+                        }) {
+                            format!("Открыть {v}")
                         } else {
                             format!("Вернуть {v}")
                         },

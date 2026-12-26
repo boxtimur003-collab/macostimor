@@ -17,15 +17,19 @@ use windows_sys::Win32::{
     },
 };
 mod art;
+mod chrome;
 mod draw;
 mod extras;
+mod files;
 mod icons;
 mod media;
+mod online;
+mod panels;
+mod prism;
 mod shell;
 mod studio;
 mod tray;
 mod ui;
-mod online;
 mod updates;
 mod words;
 use draw::*;
@@ -73,14 +77,17 @@ struct Profile {
     cards: [[i32; 3]; 6],
     wall: String,
     #[serde(default)]
+    prism: bool,
+    #[serde(default)]
     custom: extras::Custom,
 }
 impl Profile {
     fn new(i: usize) -> Self {
         let mut p = Self {
-            color: [0, 1, 2, 4, 3][i],
-            scene: [0, 5, 11, 1, 4][i],
+            color: [4, 1, 2, 4, 3][i],
+            scene: [11, 5, 11, 1, 4][i],
             wall: String::new(),
+            prism: i == 0,
             custom: Default::default(),
             cards: [
                 [24, 84, 1],
@@ -156,20 +163,30 @@ fn path() -> PathBuf {
 fn load() -> Config {
     let dir = path();
     if let Ok(bytes) = fs::read(dir.join("desktop.json")) {
-        if let Ok(mut c) = serde_json::from_slice::<Config>(&bytes) {
-            c.current %= 5;
-            c.fps = c.fps.min(30);
-            for g in &mut c.gains {
-                *g = (*g).clamp(-9, 9);
-            }
-            c.pins.truncate(6);
-            for p in &mut c.profiles {
-                p.color %= 19;
-                p.scene %= 12;
-            }
+        if let Some(c) = decode_config(&bytes) {
             return c;
         }
     }
+    load_legacy()
+}
+fn decode_config(bytes: &[u8]) -> Option<Config> {
+    if let Ok(mut c) = serde_json::from_slice::<Config>(bytes) {
+        c.current %= 5;
+        c.fps = c.fps.min(30);
+        for g in &mut c.gains {
+            *g = (*g).clamp(-9, 9);
+        }
+        c.pins.truncate(icons::MAX_PINS);
+        for p in &mut c.profiles {
+            p.color %= 19;
+            p.scene %= 12;
+        }
+        return Some(c);
+    }
+    None
+}
+fn load_legacy() -> Config {
+    let dir = path();
     let mut c = Config::default();
     for name in ["TimorDesk.ini", "OrbitDesk.ini"] {
         if let Ok(s) = fs::read_to_string(dir.with_file_name(name)) {
@@ -190,7 +207,7 @@ fn load() -> Config {
                             c.pins = v
                                 .split('|')
                                 .filter(|s| !s.is_empty())
-                                .take(6)
+                                .take(icons::MAX_PINS)
                                 .map(str::to_string)
                                 .collect()
                         }
@@ -224,6 +241,19 @@ fn load() -> Config {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
+    Menu(usize),
+    Month(i32),
+    Prism,
+    Dismiss,
+    Files,
+    Folder(usize),
+    Navigate(i32),
+    File(usize),
+    OpenFile,
+    MoveWindow(usize),
+    CloseWin(usize),
+    MiniWin(usize),
+    ZoomWin(usize),
     Settings,
     Island,
     Quit,
@@ -268,6 +298,7 @@ enum Act {
     Noop,
 }
 struct Desk {
+    shell: chrome::Shell,
     center: updates::Center,
     tab: u8,
     quick: Vec<(String, String, Option<icons::Icon>)>,
@@ -318,6 +349,7 @@ struct Desk {
 impl Desk {
     unsafe fn new(w: i32, h: i32, c: Config) -> Self {
         let mut d = Self {
+            shell: Default::default(),
             center: Default::default(),
             tab: 0,
             quick: shell::shortcuts(),
@@ -409,7 +441,9 @@ impl Desk {
         self.paused_video = false;
         let f = &self.profile().wall;
         if f.is_empty() {
-            if self.c.current != 0 {
+            if self.profile().prism && self.profile().scene == 11 {
+                self.photo = prism::wallpaper(self.s.w, self.s.h);
+            } else if self.c.current != 0 {
                 self.photo = art::sky(self.c.current, self.s.w, self.s.h);
             }
             return;
@@ -431,7 +465,9 @@ impl Desk {
         }
     }
     unsafe fn icons(&mut self) {
-        self.icons = icons::load_all(self.c.pins.clone()).join().unwrap_or_default();
+        self.icons = icons::load_all(self.c.pins.clone())
+            .join()
+            .unwrap_or_default();
         self.icons.resize_with(self.c.pins.len(), || None);
     }
     unsafe fn refresh(&mut self) {
@@ -532,7 +568,63 @@ impl Desk {
     unsafe fn action(&mut self, hw: HWND, a: Act, right: bool) {
         use Act::*;
         self.status.clear();
+        let old_menu = self.shell.menu.take();
+        if old_menu == Some(5) && matches!(a, Key(_) | Focus(_) | Noop) {
+            self.shell.menu = Some(5);
+        }
+        if old_menu == Some(6) && a == Noop {
+            self.shell.menu = Some(6);
+        }
+        if !matches!(a, Island | Key(_) | Music | Lrc | Seek | Noop) {
+            self.island = false;
+        }
         match a {
+            Dismiss | MoveWindow(_) => return,
+            Menu(i) => {
+                if i == 6 {
+                    self.shell.month = 0;
+                }
+                if old_menu != Some(i) {
+                    self.shell.menu = Some(i);
+                }
+            }
+            Month(delta) => {
+                self.shell.month = if delta == 0 {
+                    0
+                } else {
+                    (self.shell.month + delta).clamp(-1200, 1200)
+                };
+                self.shell.menu = Some(6);
+            }
+            Prism => {
+                if (!self.profile().wall.is_empty()
+                    || self.profile().scene != 11
+                    || !self.profile().prism)
+                    && self.checkpoint().is_err()
+                {
+                    self.status = "Не удалось сохранить копию. Фон оставлен без изменений.".into();
+                    self.open = true;
+                    self.tab = 8;
+                    self.shell.top = 0;
+                    return;
+                }
+                self.edit().wall.clear();
+                self.edit().scene = 11;
+                self.edit().prism = true;
+                self.wallpaper();
+                self.save();
+            }
+            MiniWin(i) => self.close_window(i, true),
+            CloseWin(i) => self.close_window(i, false),
+            ZoomWin(i) => {
+                self.shell.top = i;
+                self.shell.large[i] = !self.shell.large[i];
+            }
+            Files | Folder(_) | Navigate(_) | File(_) | OpenFile => {
+                self.shell.top = 1;
+                self.shell.minimized[1] = false;
+                self.shell.files.command(a);
+            }
             Quick(i) => launch(&self.quick[i].1),
             Bin => launch("shell:RecycleBinFolder"),
             DockSize(i) => self.c.dock_size = i,
@@ -546,6 +638,9 @@ impl Desk {
                 return;
             }
             Tab(n) => {
+                self.open = true;
+                self.shell.top = 0;
+                self.shell.minimized[0] = false;
                 self.tab = n;
                 if n == 8 {
                     self.center.refresh();
@@ -567,16 +662,16 @@ impl Desk {
                 }
             }
             Settings => {
-                self.open = !self.open;
+                self.open = true;
+                self.shell.top = 0;
+                self.shell.minimized[0] = false;
                 self.island = false;
             }
             Island => {
                 self.island = !self.island;
-                self.open = false;
             }
             Clock => {
                 self.clock = !self.clock;
-                self.open = false;
                 self.island = false;
             }
             Quit => {
@@ -588,7 +683,15 @@ impl Desk {
                 self.wallpaper();
             }
             Color(i) => self.edit().color = i,
-            Scene(i) => self.edit().scene = i,
+            Scene(i) => {
+                self.edit().scene = i;
+                if self.c.current == 0 && i == 11 {
+                    self.edit().prism = true;
+                }
+                if self.profile().wall.is_empty() && (self.c.current == 0 || self.profile().prism) {
+                    self.wallpaper();
+                }
+            }
             Toggle(i) => self.edit().cards[i][2] ^= 1,
             Fps => {
                 self.c.fps = match self.c.fps {
@@ -624,6 +727,7 @@ impl Desk {
                 };
                 if right || self.pad.pick {
                     self.toggle_pin(path);
+                    self.save();
                 } else {
                     self.pad.open = false;
                     launch(&path);
@@ -916,7 +1020,11 @@ fn startup_status(stage: &str, code: Option<u32>) {
                 |m| m.is_file() && !m.file_type().is_symlink(),
             );
             if ordinary {
-                let message = format!("Timor {}\npid={}\nstage={stage}\nwin32={code}\n", updates::VERSION, std::process::id());
+                let message = format!(
+                    "Timor {}\npid={}\nstage={stage}\nwin32={code}\n",
+                    updates::VERSION,
+                    std::process::id()
+                );
                 // Existing atomic writer uses a new temporary file and rename;
                 // do not open/truncate an arbitrary linked path.
                 let _ = updates::atomic(&log, message.as_bytes());
@@ -929,7 +1037,10 @@ unsafe fn startup_error(stage: &str, message: &str, code: Option<u32>) {
     let code = code.map_or_else(String::new, |v| format!("\nКод Windows: {v}."));
     MessageBoxW(
         null_mut(),
-        wide(&format!("{message}{code}\nДиагностика: %LOCALAPPDATA%\\Timor\\startup.log")).as_ptr(),
+        wide(&format!(
+            "{message}{code}\nДиагностика: %LOCALAPPDATA%\\Timor\\startup.log"
+        ))
+        .as_ptr(),
         wide("Timor • Запуск").as_ptr(),
         MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
     );
@@ -941,7 +1052,14 @@ fn valid_workarea(r: RECT) -> bool {
     }
 }
 unsafe fn reveal(hw: HWND) -> bool {
-    ShowWindow(hw, if IsIconic(hw) != 0 { SW_RESTORE } else { SW_SHOW });
+    ShowWindow(
+        hw,
+        if IsIconic(hw) != 0 {
+            SW_RESTORE
+        } else {
+            SW_SHOW
+        },
+    );
     SetForegroundWindow(hw);
     IsWindowVisible(hw) != 0
 }
@@ -965,6 +1083,35 @@ unsafe fn run() {
         d.phase = 0.56;
         d.paint(0.);
         d.s.png("Timor.png");
+        d.shell.menu = Some(0);
+        d.cached.clear();
+        d.paint(0.);
+        d.s.png("Menu.png");
+        d.shell.menu = Some(5);
+        d.cached.clear();
+        d.paint(0.);
+        d.s.png("Control.png");
+        d.shell.menu = Some(6);
+        d.cached.clear();
+        d.paint(0.);
+        d.s.png("Calendar.png");
+        d.shell.menu = None;
+        d.shell.files.open = true;
+        d.shell.top = 1;
+        d.shell.files.demo();
+        d.cached.clear();
+        d.paint(0.);
+        d.s.png("Files.png");
+        d.open = true;
+        d.shell.top = 0;
+        d.shell.offset[1] = Some((d.size().0 - 834, 88));
+        d.shell.offset[0] = Some((48, 185));
+        d.tab = 2;
+        d.cached.clear();
+        d.paint(0.);
+        d.s.png("Windows.png");
+        d.open = false;
+        d.shell = Default::default();
         d.cached.clear();
         d.c.current = 1;
         d.wallpaper();
@@ -1026,6 +1173,10 @@ unsafe fn run() {
         if prior.is_null() {
             return false;
         }
+        if !smoke && GetWindowLongW(prior, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE != 0 {
+            startup_error("legacy-running","В фоне открыта старая версия Timor. Закройте её через «Выйти из Timor» и запустите новую версию ещё раз.",None);
+            return true;
+        }
         if PostMessageW(prior, WM_APP + 10, 0, 0) == 0 && !smoke {
             let code = GetLastError();
             startup_error("existing-window", "Timor уже запущен, но окно не ответило. Закройте предыдущий Timor и повторите запуск.", Some(code));
@@ -1044,6 +1195,7 @@ unsafe fn run() {
     }
     let instance = GetModuleHandleW(null());
     let wc = WNDCLASSW {
+        style: CS_DBLCLKS,
         lpfnWndProc: Some(proc),
         hInstance: instance,
         lpszClassName: name.as_ptr(),
@@ -1054,14 +1206,22 @@ unsafe fn run() {
     if RegisterClassW(&wc) == 0 {
         let code = GetLastError();
         if !smoke {
-            startup_error("register-class-failed", "Не удалось зарегистрировать окно. Timor завершит работу.", Some(code));
+            startup_error(
+                "register-class-failed",
+                "Не удалось зарегистрировать окно. Timor завершит работу.",
+                Some(code),
+            );
         }
         return;
     }
     let mut r = screen(null_mut());
     if !valid_workarea(r) {
         if !smoke {
-            startup_error("workarea-invalid", "Windows не вернула доступную рабочую область. Timor завершит работу.", None);
+            startup_error(
+                "workarea-invalid",
+                "Windows не вернула доступную рабочую область. Timor завершит работу.",
+                None,
+            );
         }
         return;
     }
@@ -1086,7 +1246,11 @@ unsafe fn run() {
     if hw.is_null() {
         let code = GetLastError();
         if !smoke {
-            startup_error("create-window-failed", "Не удалось создать окно. Timor завершит работу.", Some(code));
+            startup_error(
+                "create-window-failed",
+                "Не удалось создать окно. Timor завершит работу.",
+                Some(code),
+            );
         }
         return;
     }
@@ -1121,7 +1285,11 @@ unsafe fn run() {
     if SetTimer(hw, 1, delay, None) == 0 {
         let code = GetLastError();
         if !smoke {
-            startup_error("timer-failed", "Не удалось запустить обновление интерфейса. Timor завершит работу.", Some(code));
+            startup_error(
+                "timer-failed",
+                "Не удалось запустить обновление интерфейса. Timor завершит работу.",
+                Some(code),
+            );
         }
         SetWindowLongPtrW(hw, GWLP_USERDATA, 0);
         DestroyWindow(hw);
@@ -1133,7 +1301,11 @@ unsafe fn run() {
         ShowWindow(hw, SW_SHOWNOACTIVATE);
     } else if !reveal(hw) {
         let code = GetLastError();
-        startup_error("show-window-failed", "Не удалось показать окно Timor. Программа завершит работу.", Some(code));
+        startup_error(
+            "show-window-failed",
+            "Не удалось показать окно Timor. Программа завершит работу.",
+            Some(code),
+        );
         KillTimer(hw, 1);
         SetWindowLongPtrW(hw, GWLP_USERDATA, 0);
         DestroyWindow(hw);
@@ -1151,7 +1323,11 @@ unsafe fn run() {
                 let code = GetLastError();
                 run_failed = true;
                 if !smoke {
-                    startup_error("message-loop-failed", "Windows остановила обработку сообщений Timor. Программа завершит работу.", Some(code));
+                    startup_error(
+                        "message-loop-failed",
+                        "Windows остановила обработку сообщений Timor. Программа завершит работу.",
+                        Some(code),
+                    );
                 }
             }
             break;
@@ -1162,8 +1338,15 @@ unsafe fn run() {
             continue;
         }
         let mut draw = false;
-        let x = ((msg.lParam as i16) as f32 / d.s.scale).round() as i32;
-        let y = (((msg.lParam >> 16) as i16) as f32 / d.s.scale).round() as i32;
+        let mut pt = POINT {
+            x: msg.lParam as i16 as i32,
+            y: (msg.lParam >> 16) as i16 as i32,
+        };
+        if msg.message == WM_MOUSEWHEEL {
+            ScreenToClient(hw, &mut pt);
+        }
+        let x = (pt.x as f32 / d.s.scale).round() as i32;
+        let y = (pt.y as f32 / d.s.scale).round() as i32;
         match msg.message {
             WM_TIMER => {
                 if smoke {
@@ -1179,6 +1362,9 @@ unsafe fn run() {
                         .unwrap();
                         break;
                     }
+                }
+                if d.shell.files.poll() || d.pad.poll() {
+                    d.cached.clear();
                 }
                 if check.elapsed() >= Duration::from_millis(940) {
                     check = Instant::now();
@@ -1225,9 +1411,7 @@ unsafe fn run() {
                         .sleep
                         .store(d.hidden || !d.local.is_empty(), Ordering::Relaxed);
                     d.refresh();
-                    if d.pad.poll() {
-                        d.cached.clear();
-                    }
+
                     if d.online_update(hw) {
                         d.cached.clear();
                     }
@@ -1245,14 +1429,24 @@ unsafe fn run() {
                         d.c.fps.min(8)
                     };
                     let fps = rate(d.hidden, other, budget);
-                    let new = if fps == 0 { 1000 } else { 1000 / fps };
+                    let new = if !d.hidden && (d.shell.files.waiting() || d.pad.waiting()) {
+                        50
+                    } else if fps == 0 {
+                        1000
+                    } else {
+                        1000 / fps
+                    };
                     if new != delay {
                         delay = new;
                         if SetTimer(hw, 1, delay, None) == 0 {
                             let code = GetLastError();
                             run_failed = true;
                             if !smoke {
-                                startup_error("timer-update-failed", "Обновление интерфейса остановлено. Timor завершит работу.", Some(code));
+                                startup_error(
+                                    "timer-update-failed",
+                                    "Обновление интерфейса остановлено. Timor завершит работу.",
+                                    Some(code),
+                                );
                             }
                             break;
                         }
@@ -1271,7 +1465,10 @@ unsafe fn run() {
                 }
             }
             WM_MOUSEMOVE => {
-                if let Some(i) = d.eq_drag {
+                if let Some((i, dx, dy)) = d.shell.moving {
+                    d.shell.offset[i] = Some((x - dx, y - dy));
+                    draw = true;
+                } else if let Some(i) = d.eq_drag {
                     d.move_eq(i, y);
                     draw = true;
                 } else if let Some((i, dx, dy)) = d.drag {
@@ -1290,6 +1487,12 @@ unsafe fn run() {
                     draw = true;
                 } else {
                     let h = d.hit(x, y);
+                    if let (Some(k), Some(Act::Menu(j))) = (d.shell.menu, h) {
+                        if k < 5 && j < 5 && k != j {
+                            d.shell.menu = Some(j);
+                            draw = true;
+                        }
+                    }
                     if h != d.hover {
                         d.hover = h;
                         draw = true;
@@ -1297,14 +1500,50 @@ unsafe fn run() {
                 }
             }
             WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                if d.shell.moving.take().is_some() {
+                    ReleaseCapture();
+                    draw = true;
+                }
                 if d.eq_drag.take().is_some() || d.drag.take().is_some() {
                     ReleaseCapture();
                     d.save();
                 }
             }
-            WM_LBUTTONDOWN | WM_RBUTTONUP => {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONUP => {
                 let right = msg.message == WM_RBUTTONUP;
+                let double = msg.message == WM_LBUTTONDBLCLK;
+                if double
+                    && !matches!(
+                        d.hit(x, y),
+                        Some(
+                            Act::MoveWindow(_)
+                                | Act::File(_)
+                                | Act::Key(_)
+                                | Act::Month(_)
+                                | Act::Navigate(_)
+                        )
+                    )
+                {
+                    continue;
+                }
+                if !d.pad.open && !d.clock && !d.island && d.shell.menu.is_none() {
+                    if let Some(i) = d.window_at(x, y) {
+                        d.shell.top = i;
+                    }
+                }
                 match d.hit(x, y) {
+                    Some(Act::MoveWindow(i)) if !right => {
+                        if double {
+                            d.action(hw, Act::ZoomWin(i), false);
+                        } else if !d.shell.large[i] {
+                            let ([l, t, ..], _) = d.window_rect(i);
+                            d.shell.moving = Some((i, x - l, y - t));
+                            SetCapture(hw);
+                        }
+                    }
+                    Some(Act::File(i)) if double && d.shell.files.selected == Some(i) => {
+                        d.action(hw, Act::OpenFile, false);
+                    }
                     Some(Act::EqSlide(i)) if !right => {
                         d.eq_drag = Some(i);
                         d.move_eq(i, y);
@@ -1318,11 +1557,16 @@ unsafe fn run() {
                         d.drag = Some((i, x - a, y - b));
                         SetCapture(hw);
                     }
-                    Some(a) if !right || matches!(a, Act::User(_) | Act::Wall | Act::PickApp(_)) => {
+                    Some(a)
+                        if !right || matches!(a, Act::User(_) | Act::Wall | Act::PickApp(_)) =>
+                    {
                         d.action(hw, a, right);
                     }
                     _ => {
-                        d.open = right && !d.open;
+                        d.shell.menu = None;
+                        if right && !d.pad.open && d.window_at(x, y).is_none() {
+                            d.action(hw, Act::Settings, false);
+                        }
                         d.island = false;
                     }
                 }
@@ -1332,15 +1576,113 @@ unsafe fn run() {
                 d.pad.turn((msg.wParam >> 16) as i16 <= 0);
                 draw = true;
             }
-            WM_KEYDOWN if msg.wParam == 0x1b => {
-                // Esc closes the topmost panel.
-                if d.pad.open {
-                    d.pad.open = false;
-                } else if d.open {
-                    d.open = false;
+            WM_MOUSEWHEEL if d.shell.menu.is_none() && !d.clock && d.window_at(x, y) == Some(1) => {
+                d.shell.files.scroll(if (msg.wParam >> 16) as i16 <= 0 {
+                    3
                 } else {
-                    d.island = false;
+                    -3
+                });
+                draw = true;
+            }
+            WM_CHAR if d.pad.open => {
+                if let Some(ch) = char::from_u32(msg.wParam as u32) {
+                    if ch == '\u{8}' {
+                        d.pad.query.pop();
+                    } else if !ch.is_control() && d.pad.query.chars().count() < 44 {
+                        d.pad.query.push(ch);
+                    } else {
+                        continue;
+                    }
+                    d.pad.page = 0;
+                    draw = true;
+                }
+            }
+            WM_CHAR
+                if d.front() == Some(1)
+                    && d.shell.files.searching
+                    && d.shell.menu.is_none()
+                    && !d.clock
+                    && !d.island =>
+            {
+                if let Some(ch) = char::from_u32(msg.wParam as u32) {
+                    d.shell.files.input(ch);
+                    draw = true;
+                }
+            }
+            WM_KEYDOWN if msg.wParam == 0x1b => {
+                if d.shell.menu.take().is_some() {
+                    d.hover = None;
+                } else if d.pad.open {
+                    if d.pad.query.is_empty() {
+                        d.pad.open = false;
+                    } else {
+                        d.pad.query.clear();
+                        d.pad.page = 0;
+                    }
+                } else if d.clock {
                     d.clock = false;
+                } else if d.island {
+                    d.island = false;
+                } else if d.front() == Some(1) && d.shell.files.searching {
+                    d.shell.files.end_search();
+                } else if let Some(i) = d.front() {
+                    d.close_window(i, false);
+                }
+                draw = true;
+            }
+            WM_KEYDOWN => {
+                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+                let k = msg.wParam as u16;
+                let mut action = None;
+                if d.pad.open {
+                    match k {
+                        VK_RETURN => {
+                            action = d
+                                .pad
+                                .matches()
+                                .get(d.pad.page * icons::PER_PAGE)
+                                .copied()
+                                .map(Act::PickApp)
+                        }
+                        VK_LEFT | VK_RIGHT => d.pad.turn(k == VK_RIGHT),
+                        VK_SPACE if ctrl => d.pad.open = false,
+                        _ => {
+                            TranslateMessage(&msg);
+                            continue;
+                        }
+                    }
+                } else if !d.clock {
+                    if ctrl {
+                        action = match k {
+                            VK_SPACE => Some(Act::Apps),
+                            VK_OEM_COMMA => Some(Act::Settings),
+                            VK_N => Some(Act::Files),
+                            VK_F if d.front() == Some(1) => Some(Act::Navigate(5)),
+                            VK_M => d.front().map(Act::MiniWin),
+                            VK_W => d.front().map(Act::CloseWin),
+                            _ => None,
+                        };
+                    } else if d.front() == Some(1) && d.shell.menu.is_none() && !d.island {
+                        match k {
+                            VK_RETURN => action = Some(Act::OpenFile),
+                            VK_BACK if !d.shell.files.searching => action = Some(Act::Navigate(-1)),
+                            VK_F5 => action = Some(Act::Navigate(4)),
+                            VK_UP | VK_DOWN => {
+                                d.shell.files.select(if k == VK_UP { -1 } else { 1 })
+                            }
+                            _ => {
+                                if d.shell.files.searching {
+                                    TranslateMessage(&msg);
+                                }
+                                continue;
+                            }
+                        }
+                    } else {
+                        continue;
+                    }
+                }
+                if let Some(a) = action {
+                    d.action(hw, a, false);
                 }
                 draw = true;
             }
@@ -1359,6 +1701,12 @@ unsafe fn run() {
             }
         }
         if draw {
+            if delay > 50
+                && (d.shell.files.waiting() || d.pad.waiting())
+                && SetTimer(hw, 1, 50, None) != 0
+            {
+                delay = 50;
+            }
             if msg.message != WM_TIMER {
                 d.cached.clear();
             }
@@ -1478,7 +1826,7 @@ fn desktop_layout() {
         d.paint(0.);
         let (w, h) = d.size();
         assert!(d.hit(w / 2, 18) == Some(Act::Island));
-        assert!(d.hit(34, 24) == Some(Act::Settings));
+        assert!(d.hit(34, 24) == Some(Act::Menu(0)));
         assert!(d.hit(40, 100) == Some(Act::Drag(0)));
         d.open = true;
         for tab in 0..9 {
@@ -1512,10 +1860,14 @@ fn desktop_layout() {
     }
 }
 
-
 #[test]
 fn startup_workarea_validation() {
-    let area = |left, top, right, bottom| RECT { left, top, right, bottom };
+    let area = |left, top, right, bottom| RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
     assert!(valid_workarea(area(0, 0, 1920, 1080)));
     assert!(valid_workarea(area(-1920, 0, 0, 1080)));
     assert!(!valid_workarea(area(0, 0, 0, 1080)));
@@ -1523,3 +1875,6 @@ fn startup_workarea_validation() {
     assert!(!valid_workarea(area(i32::MIN, 0, i32::MAX, 1)));
     assert!(!valid_workarea(area(0, 0, 100000, 100000)));
 }
+
+#[cfg(test)]
+mod desktop_tests;

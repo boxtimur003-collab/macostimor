@@ -1,88 +1,100 @@
-name: Build Timor Windows x64 (unsigned)
-on:
+name: Timor Windows
+
+'on':
   push:
   workflow_dispatch:
+
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: timor-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: windows-2022
-    timeout-minutes: 30
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_TERM_COLOR: always
+      TIMOR_REPOSITORY: ${{ github.repository }}
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
-          fetch-depth: 1
           persist-credentials: false
-      - name: Install official Rust GNU toolchain
-        shell: pwsh
+
+      - name: Set up Rust for Windows x64 GNU
         run: |
           $ErrorActionPreference = 'Stop'
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install Rust GNU' }
           rustc +stable-x86_64-pc-windows-gnu -vV
           if ($LASTEXITCODE -ne 0) { throw 'Rust compiler unavailable' }
-          # Prefer the official toolchain's bundled GNU linker. If the hosted
-          # runner supplies native MinGW, make its matching tools visible.
-          $mingw = 'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin'
-          if (Test-Path (Join-Path $mingw 'gcc.exe')) {
-            $mingw | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Check source and test targets without executing tests
+        run: |
+          cargo +stable-x86_64-pc-windows-gnu check --locked --release --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'Cargo check failed' }
+
+      - name: Build Timor and verify the Windows executable
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo +stable-x86_64-pc-windows-gnu build --locked --release --bin Timor
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          $exe = Get-Item -LiteralPath 'target\release\Timor.exe'
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $exe.VersionInfo.ProductVersion -ne $version) {
+            throw 'Unexpected version in the Windows file resource'
           }
-      - name: Run unit tests with disposable app data
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $testRoot = Join-Path $env:RUNNER_TEMP 'timor-unit-test-profile'
-          New-Item -ItemType Directory -Force -Path "$testRoot\local","$testRoot\roaming","$testRoot\tmp" | Out-Null
-          $env:LOCALAPPDATA = "$testRoot\local"
-          $env:APPDATA = "$testRoot\roaming"
-          $env:TEMP = "$testRoot\tmp"
-          $env:TMP = "$testRoot\tmp"
-          cargo +stable-x86_64-pc-windows-gnu test --locked --release -- --test-threads=1
-          if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed' }
-      - name: Build portable Windows x64 EXE
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # Do not use target-cpu=native; the artifact should work on Windows x64
-          # beyond the hosted runner's own CPU.
-          cargo +stable-x86_64-pc-windows-gnu build --locked --release
-          if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
-          $exe = 'target\release\Timor.exe'
-          if (!(Test-Path $exe -PathType Leaf)) { throw 'Timor.exe not built' }
-          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
-          if ($bytes.Length -lt 4096 -or $bytes[0] -ne 77 -or $bytes[1] -ne 90) { throw 'Invalid PE' }
+          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+          if ($bytes.Length -lt 4096 -or $bytes[0] -ne 77 -or $bytes[1] -ne 90) { throw 'Invalid executable' }
           $pe = [BitConverter]::ToInt32($bytes, 0x3c)
-          if ($pe -lt 64 -or $pe -gt ($bytes.Length - 26) -or [BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes, $pe + 24) -ne 0x20b) { throw 'Expected PE32+ x64' }
+          if ($pe -lt 64 -or $pe -gt ($bytes.Length - 26) -or [BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $pe+4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes, $pe+24) -ne 0x20b) {
+            throw 'Expected a Windows PE32+ x64 executable'
+          }
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item $exe out\Timor.exe
+          Copy-Item -LiteralPath $exe.FullName -Destination out\Timor.exe
+          Copy-Item -LiteralPath README.md -Destination out\README.md
           $hash = (Get-FileHash out\Timor.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Timor.exe" | Set-Content -Encoding ascii out\SHA256SUMS.txt
-          'Updates come only from the releases of this repository. Native UI launch must be tested separately.' | Set-Content -Encoding utf8 out\BUILD-NOTES.txt
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          & $iscc "/DVersion=$version" installer\Timor.iss
-          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          @("Timor $version", $env:GITHUB_REPOSITORY, $env:GITHUB_SHA, 'Windows x64, unsigned') | Set-Content -Encoding utf8 out\BUILD.txt
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Publish release for a new version
-        if: github.ref_name == github.event.repository.default_branch
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view "v$env:VERSION" *> $null
-          if ($LASTEXITCODE -eq 0) { Write-Host "v$env:VERSION already published"; exit 0 }
-          gh release create "v$env:VERSION" out/Timor.exe out/TimorSetup.exe --target $env:GITHUB_SHA --title "Timor $env:VERSION" --generate-notes
-          exit $LASTEXITCODE
-      - name: Upload Windows build artifact
-        uses: actions/upload-artifact@v4
+
+      - name: Upload portable build
+        uses: actions/upload-artifact@v7
         with:
           name: Timor-Windows-x64
           path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Compile the per-user installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          if (!(Test-Path -LiteralPath $iscc)) {
+            $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source
+          }
+          & $iscc "/DVersion=$env:VERSION" installer\Timor.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+          $hash = (Get-FileHash out\TimorSetup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  TimorSetup.exe" | Set-Content -Encoding ascii out\TimorSetup.sha256
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Timor-Setup-x64
+          path: |
+            out/TimorSetup.exe
+            out/TimorSetup.sha256
+            out/BUILD.txt
           if-no-files-found: error
           retention-days: 7

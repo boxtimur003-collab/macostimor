@@ -8,11 +8,23 @@ pub unsafe fn shortcuts() -> Vec<(String, String, Option<icons::Icon>)> {
         ("Проводник", "WINDIR", "explorer.exe"),
         ("Discord", "LOCALAPPDATA", r"Discord\Discord.exe"),
         ("Firefox", "ProgramFiles", r"Mozilla Firefox\firefox.exe"),
-        ("Google Chrome", "ProgramFiles", r"Google\Chrome\Application\chrome.exe"),
+        (
+            "Google Chrome",
+            "ProgramFiles",
+            r"Google\Chrome\Application\chrome.exe",
+        ),
         ("Steam", "ProgramFiles(x86)", r"Steam\steam.exe"),
-        ("Яндекс Музыка", "LOCALAPPDATA", r"Programs\YandexMusic\Яндекс Музыка.exe"),
+        (
+            "Яндекс Музыка",
+            "LOCALAPPDATA",
+            r"Programs\YandexMusic\Яндекс Музыка.exe",
+        ),
         ("Telegram", "APPDATA", r"Telegram Desktop\Telegram.exe"),
-        ("Microsoft Edge", "ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"),
+        (
+            "Microsoft Edge",
+            "ProgramFiles(x86)",
+            r"Microsoft\Edge\Application\msedge.exe",
+        ),
         ("Блокнот", "WINDIR", r"System32\notepad.exe"),
         ("Калькулятор", "WINDIR", r"System32\calc.exe"),
     ] {
@@ -40,45 +52,6 @@ impl Desk {
             self.s.rect(r, 0x35373f, 9);
         }
         self.s.label(r, text, size, color);
-    }
-    pub fn glass(&mut self, r: R, radius: i32) {
-        let [x, y, a, b] = r;
-        let (w, h) = (self.size().0, self.size().1);
-        let mut tint = mix(0x17181c, THEMES[self.profile().color], 0.3);
-        if self.c.solid {
-            self.s.card(r);
-            return;
-        }
-        let with_photo = !self.photo.is_empty();
-        if with_photo {
-            let sx = ((x + a / 2) as f32 / w as f32 * self.s.w as f32)
-                .clamp(0., (self.s.w - 1) as f32) as usize;
-            let sy = ((y + b / 2) as f32 / h as f32 * self.s.h as f32)
-                .clamp(0., (self.s.h - 1) as f32) as usize;
-            tint = self.photo[sy * self.s.w as usize + sx];
-        }
-        self.s.glass(r, tint, radius);
-        if with_photo {
-            let [x, y, a, b] = r.map(|n| self.s.px(n));
-            let sw = self.s.w;
-            let sh = self.s.h;
-            let rad = self.s.px(radius);
-            let buf = self.s.data();
-            let blend = [0.6, 0.42, 0.26, 0.1][self.c.dim.min(3) as usize];
-            for j in 2..b - 2 {
-                if y + j < 0 || y + j >= sh {
-                    continue;
-                }
-                let d = (rad - j.min(b - j)).max(0);
-                let dx = rad - (((rad * rad - d * d) as f32).sqrt() as i32) + 2;
-                for i in dx..a - dx {
-                    if x + i >= 0 && x + i < sw {
-                        let k = ((y + j) * sw + x + i) as usize;
-                        buf[k] = mix(buf[k], self.photo[k], blend);
-                    }
-                }
-            }
-        }
     }
     pub fn meter(&mut self, x: i32, y: i32, w: i32, accent: u32) {
         let live = self.levels.iter().any(|&v| v > 0.015);
@@ -162,7 +135,7 @@ impl Desk {
             }
         }
     }
-    fn transport(&mut self, x: i32, y: i32) {
+    pub fn transport(&mut self, x: i32, y: i32) {
         self.s.rect([x - 17, y - 17, 34, 34], 0x2d2c32, 17);
         self.link(
             [x - 17, y - 17, 34, 34],
@@ -208,7 +181,10 @@ impl Desk {
         self.progress(x + 14, y + 158, w - 28, accent);
     }
     pub fn cover(&mut self, r: R, accent: u32) {
-        if let Some(pic) = self.track.pic.as_ref() {
+        if self.track.pic.is_none() && self.track.name.is_empty() {
+            self.s.squircle(r, 0xff658a, 0xd91346);
+            self.s.glyph(r, '\u{e8d6}', r[2] * 6 / 10, 0xffffff);
+        } else if let Some(pic) = self.track.pic.as_ref() {
             self.s.bitmap(r, pic, 128, 128);
         } else {
             let [x, y, w, h] = r.map(|n| self.s.px(n));
@@ -247,42 +223,46 @@ impl Desk {
         }
     }
     pub fn memory(&mut self, x: i32, y: i32, w: i32, c: u32) {
-        self.cover([x + 19, y + 16, 130, 130], mix(c, 0x09090c, 0.52));
+        let cx = x + w / 2;
+        let cy = y + 78;
+        self.s
+            .text([x + 17, y + 8, w - 34, 24], "Память", 14, W, false, true);
         let z = self.s.scale;
         unsafe {
             GdiFlush();
         }
-        for i in 0..64 {
-            let a = i as f32 * std::f32::consts::TAU / 64.;
+        let accent = if self.ram >= 90 {
+            0xffad59
+        } else {
+            mix(c, 0x68ffdc, 0.42)
+        };
+        for j in 0..400 {
+            let a = std::f32::consts::TAU * j as f32 / 400.;
             self.s.dot(
-                (x as f32 + 84. + a.sin() * 53.) * z,
-                (y as f32 + 76. - a.cos() * 53.) * z,
-                1.7 * z,
-                if i * 100 < self.ram * 64 { c } else { 0x53444e },
-            );
-        }
-        let txt = format!("{}%", self.ram);
-        self.s.label([x + 1, y + 55, w, 43], &txt, 31, 0x222029);
-        self.s.label([x, y + 53, w, 43], &txt, 31, W);
-        self.s.rect([x + 11, y + 127, w - 22, 27], 0x101015, 5);
-        for (i, b) in self.history.iter().enumerate() {
-            let h = 2 + *b as i32 * 24 / 100;
-            self.s.rect(
-                [x + 12 + i as i32 * 4, y + 153 - h, 3, h],
-                mix(c, 0x311017, (i as f32 / 36. - 0.85).abs() * 0.8),
-                1,
+                (cx as f32 + 40. * a.sin()) * z,
+                (cy as f32 - 40. * a.cos()) * z,
+                4.6 * z,
+                if j < self.ram * 4 { accent } else { 0x535575 },
             );
         }
         self.s
-            .text([x + 12, y + 159, 44, 17], "ОЗУ", 11, W, false, true);
+            .label([x, y + 58, w, 39], &format!("{}%", self.ram), 25, W);
+        for (i, b) in self.history.iter().enumerate() {
+            let h = 2 + *b as i32 * 17 / 100;
+            self.s.rect(
+                [x + 13 + i as i32 * 4, y + 149 - h, 3, h],
+                mix(0x443f6d, accent, 0.45 + i as f32 / 65.),
+                2,
+            );
+        }
         self.s.label(
-            [x + 55, y + 159, 106, 17],
+            [x, y + 151, w, 27],
             &format!(
-                "{:.1} / {:.1} ГБ",
+                "{:.1} из {:.1} ГБ",
                 self.gb * self.ram as f64 / 100.,
                 self.gb
             ),
-            11,
+            12,
             W,
         );
     }
@@ -443,71 +423,10 @@ impl Desk {
         );
         self.transport(x + 236, y + 186);
     }
-    pub fn top(&mut self, w: i32, clock: &str, date: &str, c: u32) {
-        self.glass([17, 11, 166, 32], 11);
-        self.hits.push(([21, 13, 36, 27], Settings));
-        tray::logo(&mut self.s, 26, 14, 25);
-        self.link([60, 13, 114, 27], "Проводник", App(0), 12, W);
-        let x = w / 2 - 98;
-        self.glass([x, -8, 196, 45], 13);
-        self.cover([x + 11, 5, 24, 24], c);
-        let title = if self.deadline.is_some() {
-            format!("{:02}:{:02}", self.remaining / 60, self.remaining % 60)
-        } else {
-            clock.to_owned()
-        };
-        self.s.label([x + 38, 3, 118, 27], &title, 14, W);
-        self.s.rect([x + 124, 15, 5, 5], c, 3);
-        for i in 0..5 {
-            let n = 4 + [0, 5, 11, 6, 2][i];
-            self.s
-                .rect([x + 162 + i as i32 * 4, 17 - n / 2, 2, n], c, 1);
-        }
-        self.hits.push(([x, 0, 196, 37], Island));
-        let a = w - 462;
-        self.glass([a, 11, 445, 32], 11);
-        self.icon_button([a + 4, 13, 31, 27], '\u{E713}', Settings);
-        self.icon_button([a + 37, 13, 34, 27], '\u{E993}', Key(174));
-        self.icon_button([a + 71, 13, 34, 27], '\u{E995}', Key(175));
-        self.icon_button([a + 372, 13, 34, 27], '\u{E921}', Minimize);
-        self.icon_button([a + 408, 13, 34, 27], '\u{E8BB}', Quit);
-        self.s.rect([a + 112, 20, 1, 14], 0x42424b, 0);
-        self.s.rect([a + 370, 20, 1, 14], 0x42424b, 0);
-        let layout = unsafe {
-            GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), null_mut())) as usize
-                & 0x3ff
-        };
-        self.s.label(
-            [a + 119, 13, 65, 27],
-            match layout {
-                25 => "РУС",
-                9 => "АНГ",
-                34 => "УКР",
-                7 => "НЕМ",
-                _ => "Язык",
-            },
-            11,
-            SOFT,
-        );
-        let battery = if self.battery <= 100 {
-            format!("{}%", self.battery)
-        } else {
-            "Сеть".into()
-        };
-        self.s.label([a + 176, 13, 51, 27], &battery, 11, W);
-        self.s.rect([a + 230, 21, 20, 10], 0x64666e, 3);
-        self.s.rect(
-            [a + 232, 23, 16 * self.battery.min(100) as i32 / 100, 6],
-            if self.ac { 0x8cdfaa } else { W },
-            1,
-        );
-        self.s.rect([a + 261, 20, 1, 14], 0x42424b, 0);
-        self.link([a + 267, 13, 101, 27], date, Clock, 11, W);
-    }
     pub fn island_panel(&mut self, w: i32, c: u32) {
         let x = w / 2 - 188;
         let y = 0;
-        self.s.glass([x, -12, 376, 282], c, 23);
+        self.material([x, -12, 376, 282], 23, 0x11121a, 0.15);
         self.hits.push(([x, 0, 376, 270], Island));
         self.cover([x + 18, y + 18, 66, 66], c);
         self.hits.push(([x + 18, 18, 66, 66], Music));
@@ -569,7 +488,7 @@ impl Desk {
 }
 
 impl Desk {
-    fn icon_button(&mut self, r: R, code: char, a: Act) {
+    pub fn icon_button(&mut self, r: R, code: char, a: Act) {
         self.hits.push((r, a));
         if self.hover == Some(a) {
             let back = if a == Quit { 0xc42b3c } else { 0x393e4d };
@@ -586,25 +505,36 @@ impl Desk {
         let [x, y, n, _] = r;
         self.s.squircle(r, 0xe9ebf2, 0xb9becd);
         let colors = [
-            0xff5f57, 0xfebc2e, 0x28c840, 0x0a84ff, 0xbf5af2, 0xff375f, 0x64d2ff, 0xff9f0a, 0x5e5ce6,
+            0xff5f57, 0xfebc2e, 0x28c840, 0x0a84ff, 0xbf5af2, 0xff375f, 0x64d2ff, 0xff9f0a,
+            0x5e5ce6,
         ];
         let cell = n / 5;
         for (k, color) in colors.into_iter().enumerate() {
             let (col, row) = (k as i32 % 3, k as i32 / 3);
-            self.s.rect([x + n / 7 + col * n / 4, y + n / 7 + row * n / 4, cell, cell], color, cell / 3);
+            self.s.rect(
+                [x + n / 7 + col * n / 4, y + n / 7 + row * n / 4, cell, cell],
+                color,
+                cell / 3,
+            );
         }
     }
     pub unsafe fn dock(&mut self, w: i32, h: i32) {
         let size = [42, 50, 58][self.c.dock_size.min(2) as usize];
-        let mut items = vec![(Apps, "Приложения".to_owned())];
+        let mut items = vec![(Files, "Файлы".to_owned()), (Apps, "Приложения".to_owned())];
         for (j, (title, ..)) in self.quick.iter().enumerate() {
-            items.push((Quick(j), title.clone()));
+            if title != "Проводник" {
+                items.push((Quick(j), title.clone()));
+            }
         }
         if self.quick.is_empty() {
             items.push((App(0), "Проводник".into()));
         }
         for (j, pin) in self.c.pins.iter().enumerate() {
-            let name = PathBuf::from(pin).file_stem().unwrap_or_default().to_string_lossy().to_string();
+            let name = PathBuf::from(pin)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             items.push((User(j), name));
         }
         items.extend([
@@ -614,23 +544,31 @@ impl Desk {
         ]);
         let count = items.len() as i32;
         // Shrink to fit when many programs are pinned.
-        let step = (size + 10).min((w - 40) / count);
+        let step = (size + 13).min((w - 96) / count);
         let size = size.min(step - 6);
-        let width = count * step + 16;
+        let width = count * step + 43;
         let start = (w - width) / 2;
-        let y = h - size - 18;
-        self.glass([start, y - 9, width, size + 18], 22);
+        let y = h - size - 25;
+        let dock = [start, y - 10, width, size + 24];
+        self.shadow(dock, 23);
+        self.material(dock, 23, 0x696481, 0.45);
+        self.s
+            .rect([start + 20 + (count - 1) * step, y, 1, size], 0xadaac3, 0);
         let focus = items.iter().position(|i| Some(i.0) == self.hover);
         for (i, (a, name)) in items.iter().enumerate() {
-            let x = start + 8 + i as i32 * step + (step - size) / 2;
+            let shift = if *a == Bin { 17 } else { 0 };
+            let x = start + 13 + shift + i as i32 * step + (step - size) / 2;
             let grow = match focus.map(|f| f.abs_diff(i)) {
-                Some(0) if !self.c.plain => 16,
-                Some(1) if !self.c.plain => 7,
+                Some(0) if !self.c.plain => 14,
+                Some(1) if !self.c.plain => 5,
                 _ => 0,
             };
             let n = size + grow;
             let r = [x - grow / 2, y - grow, n, n];
-            self.hits.push(([start + 8 + i as i32 * step, y - 9, step, size + 20], *a));
+            self.hits.push((
+                [start + 13 + shift + i as i32 * step, y - 9, step, size + 20],
+                *a,
+            ));
             let icon = match *a {
                 Quick(j) => self.quick[j].2.as_mut(),
                 User(j) => self.icons.get_mut(j).and_then(Option::as_mut),
@@ -638,21 +576,61 @@ impl Desk {
             };
             match (icon, *a) {
                 (Some(icon), _) => self.s.image(r, icon),
-                (None, Settings) => tray::logo(&mut self.s, r[0], r[1], n),
+                (None, Settings) => {
+                    self.s.squircle(r, 0xe4e9f1, 0x969da9);
+                    self.s
+                        .rect([r[0] + 4, r[1] + 4, n - 8, n - 8], 0x42454e, n / 2);
+                    self.s.glyph(r, '\u{e713}', n * 7 / 10, 0xf4f6ff);
+                }
+                (None, Files) => {
+                    self.s.squircle(r, 0x70dbff, 0x1678ed);
+                    self.s
+                        .rect([r[0] + n / 7, r[1] + n / 4, n * 4 / 10, n / 5], 0xb0ebff, 3);
+                    self.s.rect(
+                        [r[0] + n / 7, r[1] + n / 3, n * 5 / 7, n * 5 / 11],
+                        0xddf8ff,
+                        5,
+                    );
+                    self.s.rect(
+                        [r[0] + n / 7, r[1] + n * 2 / 5, n * 5 / 7, n * 4 / 10],
+                        0x93d9ff,
+                        4,
+                    );
+                }
                 (None, Apps) => self.grid_tile(r),
                 (None, Island) => self.tile(r, 0xfb5c74, 0xd9234a, '\u{E8D6}'),
                 (None, Bin) => self.tile(r, 0x8d97aa, 0x525b6e, '\u{E74D}'),
                 (None, App(0)) => self.tile(r, 0x5ac8fa, 0x0a6fd6, '\u{E8B7}'),
                 _ => {
                     self.s.squircle(r, 0x565d72, 0x343949);
-                    self.s.label(r, &name.chars().take(2).collect::<String>(), 16, W);
+                    self.s
+                        .label(r, &name.chars().take(2).collect::<String>(), 16, W);
+                }
+            }
+            let indicator = match a {
+                Files => Some(1),
+                Settings => Some(0),
+                _ => None,
+            };
+            if let Some(id) = indicator {
+                if self.visible(id) || self.shell.minimized[id] {
+                    self.s.rect(
+                        [x + size / 2 - 2, y + size + 4, 5, 5],
+                        if self.shell.minimized[id] {
+                            0xffc15b
+                        } else {
+                            W
+                        },
+                        3,
+                    );
                 }
             }
             if focus == Some(i) {
                 let tw = (name.chars().count() as i32 * 8 + 27).clamp(80, 242);
                 let left = (x + size / 2 - tw / 2).clamp(2, w - tw - 2);
                 self.s.rect([left, r[1] - 42, tw, 30], 0x2c2e38, 10);
-                self.s.label([left + 7, r[1] - 42, tw - 14, 30], name, 12, W);
+                self.s
+                    .label([left + 7, r[1] - 42, tw - 14, 30], name, 12, W);
             }
         }
     }

@@ -41,7 +41,10 @@ fn curl(url: &str, seconds: &str, output: Option<&Path>) -> Result<Vec<u8>, Stri
     if out.status.success() {
         Ok(out.stdout)
     } else {
-        Err(format!("Ошибка сети (curl {})", out.status.code().unwrap_or(-1)))
+        Err(format!(
+            "Ошибка сети (curl {})",
+            out.status.code().unwrap_or(-1)
+        ))
     }
 }
 
@@ -73,7 +76,11 @@ fn parse(json: &[u8], repo: &str) -> Result<Option<Found>, String> {
         .and_then(|d| d.strip_prefix("sha256:"))
         .filter(|h| h.len() == 64)
         .ok_or("GitHub не сообщил SHA-256 файла")?;
-    Ok(Some((version.to_owned(), url.to_owned(), hash.to_lowercase())))
+    Ok(Some((
+        version.to_owned(),
+        url.to_owned(),
+        hash.to_lowercase(),
+    )))
 }
 
 pub fn check() -> Option<Receiver<Event>> {
@@ -122,12 +129,17 @@ mod tests {
     fn release_answer() {
         let hash = "a".repeat(64);
         let answer = |tag: &str, url: &str| {
-            format!(r#"{{"tag_name":"{tag}","assets":[{{"name":"Timor.exe","digest":"sha256:{hash}","browser_download_url":"{url}"}}]}}"#)
+            format!(
+                r#"{{"tag_name":"{tag}","assets":[{{"name":"Timor.exe","digest":"sha256:{hash}","browser_download_url":"{url}"}}]}}"#
+            )
         };
         let good = "https://github.com/Me/Timor/releases/download/v99.0.0/Timor.exe";
         let found = parse(answer("v99.0.0", good).as_bytes(), "me/timor").unwrap();
         assert_eq!(found, Some(("99.0.0".into(), good.into(), hash.clone())));
-        assert_eq!(parse(answer("v0.0.1", good).as_bytes(), "me/timor"), Ok(None));
+        assert_eq!(
+            parse(answer("v0.0.1", good).as_bytes(), "me/timor"),
+            Ok(None)
+        );
         let other = "https://github.com/other/Timor/releases/download/v99.0.0/Timor.exe";
         assert!(parse(answer("v99.0.0", other).as_bytes(), "me/timor").is_err());
         assert!(parse(answer("latest", good).as_bytes(), "me/timor").is_err());
