@@ -1,4 +1,6 @@
 use super::*;
+use crate::online;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Write},
@@ -10,7 +12,7 @@ const OLD: &str = "D622904E8AA5FD25014698A0519F89831A1ABA98DE7107AB23D301CB9E2BF
 fn fail(msg: &str) -> io::Error {
     io::Error::other(msg)
 }
-fn numbers(s: &str) -> Option<[u32; 3]> {
+pub(crate) fn numbers(s: &str) -> Option<[u32; 3]> {
     let p = s
         .split('.')
         .map(|x| {
@@ -26,91 +28,25 @@ fn numbers(s: &str) -> Option<[u32; 3]> {
         .collect::<Option<Vec<_>>>()?;
     p.try_into().ok()
 }
-type Ptr = *mut std::ffi::c_void;
-#[link(name = "bcrypt")]
-extern "system" {
-    fn BCryptOpenAlgorithmProvider(
-        h: *mut Ptr,
-        id: *const u16,
-        implementation: *const u16,
-        flags: u32,
-    ) -> i32;
-    fn BCryptImportKeyPair(
-        h: Ptr,
-        k: Ptr,
-        kind: *const u16,
-        key: *mut Ptr,
-        data: *const u8,
-        len: u32,
-        flags: u32,
-    ) -> i32;
-    fn BCryptVerifySignature(
-        key: Ptr,
-        pad: *const *const u16,
-        hash: *const u8,
-        hlen: u32,
-        sig: *const u8,
-        slen: u32,
-        flags: u32,
-    ) -> i32;
-    fn BCryptDestroyKey(key: Ptr) -> i32;
-    fn BCryptCloseAlgorithmProvider(h: Ptr, flags: u32) -> i32;
+/// The version resource written by build.rs must match the release tag.
+pub(crate) fn has_version(data: &[u8], v: &str) -> bool {
+    let Some([major, minor, patch]) = numbers(v) else {
+        return false;
+    };
+    let mut mark = vec![0xbd, 0x04, 0xef, 0xfe, 0, 0, 1, 0];
+    mark.extend((major << 16 | minor).to_le_bytes());
+    mark.extend((patch << 16).to_le_bytes());
+    data.starts_with(b"MZ") && data.windows(mark.len()).any(|w| w == mark)
 }
-fn verified(bytes: &[u8]) -> Option<String> {
-    if bytes.len() < 4096 || !bytes.starts_with(b"MZ") {
-        return None;
-    }
-    let (body, sig) = bytes.split_at(bytes.len() - 256);
-    let tag = &body[body.len() - 24..];
-    if &tag[..8] != b"TIMORV01" {
-        return None;
-    }
-    let v = std::str::from_utf8(&tag[8..]).ok()?.trim_end_matches(' ');
-    numbers(v)?;
-    let digest = Sha256::digest(body);
-    let public = include_bytes!("../assets/release-key.bin");
-    unsafe {
-        let mut alg = null_mut();
-        let mut key = null_mut();
-        if BCryptOpenAlgorithmProvider(&mut alg, wide("RSA").as_ptr(), null(), 0) < 0 {
-            return None;
-        }
-        let mut valid = false;
-        if BCryptImportKeyPair(
-            alg,
-            null_mut(),
-            wide("RSAPUBLICBLOB").as_ptr(),
-            &mut key,
-            public.as_ptr(),
-            public.len() as u32,
-            0,
-        ) >= 0
-        {
-            let sha = wide("SHA256");
-            valid = BCryptVerifySignature(
-                key,
-                &sha.as_ptr(),
-                digest.as_ptr(),
-                32,
-                sig.as_ptr(),
-                256,
-                2,
-            ) >= 0;
-            BCryptDestroyKey(key);
-        }
-        BCryptCloseAlgorithmProvider(alg, 0);
-        valid.then(|| v.to_owned())
-    }
+pub(crate) fn sha256(data: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(data))
 }
-fn read_release(file: &Path) -> io::Result<(String, Vec<u8>)> {
-    let meta = file.metadata()?;
-    if !meta.is_file() || meta.len() > 128 * 1024 * 1024 {
-        return Err(fail("Неверный размер файла обновления"));
-    }
-    let data = fs::read(file)?;
-    let version =
-        verified(&data).ok_or_else(|| fail("Подпись Timor не подтверждена. Файл отклонён."))?;
-    Ok((version, data))
+/// A stored release is unchanged since it was saved and has the right version.
+fn intact(file: &Path, v: &str) -> bool {
+    let Ok(hash) = fs::read_to_string(file.with_file_name("sha256.txt")) else {
+        return false;
+    };
+    fs::read(file).is_ok_and(|data| sha256(&data) == hash && has_version(&data, v))
 }
 pub fn atomic(file: &Path, data: &[u8]) -> io::Result<()> {
     let dir = file.parent().ok_or_else(|| fail("Не найдена папка"))?;
@@ -213,19 +149,18 @@ fn validate_legacy(file: &Path) -> bool {
     file.metadata().is_ok_and(|x| x.len() == 5628928)
         && fs::read(file).is_ok_and(|b| format!("{:X}", Sha256::digest(b)) == OLD)
 }
-fn newer(v: &str) -> bool {
+pub(crate) fn newer(v: &str) -> bool {
     numbers(v) > numbers(VERSION)
 }
-fn stage(dir: &Path, file: &Path) -> io::Result<(String, PathBuf)> {
-    let (v, data) = read_release(file)?;
-    let dest = named(dir, &v);
-    if !dest.is_file() || fs::read(&dest)? != data {
-        atomic(&dest, &data)?;
+fn stage(dir: &Path, file: &Path, v: &str) -> io::Result<(String, PathBuf)> {
+    let data = fs::read(file)?;
+    if !has_version(&data, v) {
+        return Err(fail("Версия файла не совпадает с ожидаемой"));
     }
-    if read_release(&dest)?.0 != v {
-        return Err(fail("Ошибка проверки сохранённой копии"));
-    }
-    Ok((v, dest))
+    let dest = named(dir, v);
+    atomic(&dest, &data)?;
+    atomic(&dest.with_file_name("sha256.txt"), sha256(&data).as_bytes())?;
+    Ok((v.to_owned(), dest))
 }
 fn selected(dir: &Path, current: &str) -> Option<PathBuf> {
     let v = fs::read_to_string(dir.join("active.txt")).ok()?;
@@ -234,7 +169,7 @@ fn selected(dir: &Path, current: &str) -> Option<PathBuf> {
         return None;
     }
     let p = named(dir, &v);
-    if read_release(&p).ok()?.0 != v {
+    if !intact(&p, &v) {
         return None;
     }
     Some(p)
@@ -248,11 +183,11 @@ pub fn redirect(args: &[String]) -> bool {
         return false;
     };
     // Spawn success alone is not a successful launch. Wait for the exact
-    // verified child to reveal its own window, as for managed updates.
+    // checked child to reveal its own window, as for managed updates.
     let mut child = match Command::new(target).arg("--direct").spawn() {
         Ok(child) => child,
         Err(_) => {
-            unsafe { startup_error("active-release-spawn-failed", "Не удалось запустить выбранный подписанный выпуск. Откроется исходный Timor.", None); }
+            unsafe { startup_error("active-release-spawn-failed", "Не удалось запустить выбранный выпуск. Откроется исходный Timor.", None); }
             return false;
         }
     };
@@ -278,7 +213,7 @@ pub fn redirect(args: &[String]) -> bool {
         std::thread::sleep(Duration::from_millis(100));
     }
     // A child whose status is unknown may still be starting. Do not kill it,
-    // start a duplicate, change active.txt, or bypass signature validation.
+    // start a duplicate, change active.txt, or skip the file check.
     unsafe { startup_error("active-release-not-confirmed", "Не получено подтверждение появления окна выбранного выпуска. Другая копия не будет запущена. Если Timor не появится, закройте его и запустите исходный EXE с параметром --direct.", None); }
     true
 }
@@ -289,7 +224,7 @@ pub fn finish(next: (String, PathBuf)) {
             if !validate_legacy(&file) {
                 return Err(fail("Не удалось проверить версию 0.4"));
             }
-        } else if read_release(&file)?.0 != ver {
+        } else if !intact(&file, &ver) {
             return Err(fail("Изменился файл обновления"));
         }
         let mut cmd = Command::new(&file);
@@ -338,8 +273,36 @@ pub struct Center {
     pub previous: Option<(String, PathBuf)>,
     pub last: String,
     pub candidate: Option<(String, PathBuf)>,
+    /// Newer GitHub release: version, download address and SHA-256.
+    pub remote: Option<(String, String, String)>,
+    job: Option<Receiver<online::Event>>,
 }
 impl Center {
+    pub fn check_online(&mut self) {
+        if self.job.is_none() {
+            self.job = online::check();
+        }
+    }
+    /// True when GitHub has a version newer than any file already on disk.
+    pub fn offers_download(&self) -> bool {
+        self.remote.as_ref().is_some_and(|(v, ..)| {
+            self.candidate
+                .as_ref()
+                .is_none_or(|(local, _)| numbers(v) > numbers(local))
+        })
+    }
+    pub fn poll(&mut self) -> Option<online::Event> {
+        let event = match self.job.as_ref()?.try_recv() {
+            Ok(event) => event,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => {
+                self.job = None;
+                return None;
+            }
+        };
+        self.job = None;
+        Some(event)
+    }
     pub fn refresh(&mut self) {
         let dir = path();
         self.previous = latest(&dir, true)
@@ -353,31 +316,6 @@ impl Center {
         self.last = latest(&dir, false)
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| "Копий пока нет".into());
-    }
-    pub fn check(&mut self) {
-        self.candidate = None;
-        if let Ok(list) = fs::read_dir(path().join("Updates")) {
-            for f in list.flatten().take(64) {
-                let p = f.path();
-                if !p
-                    .extension()
-                    .and_then(|x| x.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-                {
-                    continue;
-                }
-                if let Ok((v, _)) = read_release(&p) {
-                    if newer(&v)
-                        && self
-                            .candidate
-                            .as_ref()
-                            .is_none_or(|(last, _)| numbers(&v) > numbers(last))
-                    {
-                        self.candidate = Some((v, p));
-                    }
-                }
-            }
-        }
     }
 }
 unsafe fn confirm(hw: HWND, msg: &str) -> bool {
@@ -397,23 +335,11 @@ impl Desk {
         let dir = path();
         match n {
             0 => {
-                self.center.check();
-                return Ok(if self.center.candidate.is_some() {
-                    "Доступно обновление"
-                } else {
-                    "В папке Updates нет более новой подписанной версии"
-                }
-                .into());
+                self.center.check_online();
+                return Ok("Проверяется репозиторий…".into());
             }
-            1 | 2 | 3 => {
+            2 | 3 => {
                 let (v, file) = match n {
-                    1 => {
-                        let Some(file) = choose(hw, "Обновление Timor\0*.exe\0") else {
-                            return Ok(String::new());
-                        };
-                        let file = PathBuf::from(file);
-                        (read_release(&file)?.0, file)
-                    }
                     2 => self
                         .center
                         .previous
@@ -440,11 +366,8 @@ impl Desk {
                 let target = if old && validate_legacy(&file) {
                     (v.clone(), file)
                 } else {
-                    stage(&dir, &file)?
+                    stage(&dir, &file, &v)?
                 };
-                if target.0 != v {
-                    return Err(fail("Изменился файл обновления"));
-                }
                 self.checkpoint()?;
                 self.center.pending = Some(target);
                 PostQuitMessage(0);
@@ -454,8 +377,8 @@ impl Desk {
                 self.checkpoint()?;
                 Ok("Копия программы, настроек и заметки создана".into())
             }
-            5 | 6 => {
-                let folder = dir.join(if n == 5 { "Backups" } else { "Updates" });
+            5 => {
+                let folder = dir.join("Backups");
                 fs::create_dir_all(&folder)?;
                 launch(&folder.to_string_lossy());
                 Ok(String::new())
@@ -491,8 +414,48 @@ impl Desk {
                 }
                 Ok("Профили и настройки восстановлены".into())
             }
+            8 => {
+                if self.center.job.is_some() {
+                    return Ok("Подождите: идёт проверка или загрузка…".into());
+                }
+                let (v, url, hash) = self
+                    .center
+                    .remote
+                    .clone()
+                    .ok_or_else(|| fail("Нет новой версии"))?;
+                self.center.job = Some(online::download(dir.join("Updates"), v, url, hash));
+                Ok("Загрузка обновления…".into())
+            }
             _ => Ok(String::new()),
         }
+    }
+    /// Called from the message loop; returns true when the page must be redrawn.
+    pub unsafe fn online_update(&mut self, hw: HWND) -> bool {
+        let Some(event) = self.center.poll() else {
+            return false;
+        };
+        match event {
+            online::Event::Checked(Ok(Some(found))) => {
+                self.status = format!("В репозитории есть версия {}", found.0);
+                self.center.remote = Some(found);
+                if self.tab == 0 {
+                    self.tab = 8;
+                    self.center.refresh();
+                }
+            }
+            online::Event::Checked(Ok(None)) => {
+                self.center.remote = None;
+                self.status = "Новых версий в репозитории нет".into();
+            }
+            online::Event::Checked(Err(e)) => self.status = e,
+            online::Event::Downloaded(Ok(file)) => {
+                // Same path as a local file: confirm, back up, restart.
+                self.center.candidate = Some(file);
+                self.status = self.maintenance(hw, 3).unwrap_or_else(|e| e.to_string());
+            }
+            online::Event::Downloaded(Err(e)) => self.status = e,
+        }
+        true
     }
 }
 
@@ -551,36 +514,22 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
-    fn signed_store() {
-        let Some(f) = std::env::var_os("TIMOR_RELEASE") else {
-            return;
-        };
-        let signed = PathBuf::from(f);
-        let (ver, mut bytes) = read_release(&signed).unwrap();
-        assert_eq!(ver, VERSION);
+    fn stored_release() {
         let dir =
             std::env::temp_dir().join(format!("Timor-update-{}-{}", std::process::id(), date()));
-        let (_, installed) = stage(&dir, &signed).unwrap();
-        atomic(&dir.join("active.txt"), VERSION.as_bytes()).unwrap();
-        assert_eq!(selected(&dir, "0.4.0"), Some(installed.clone()));
+        let mut exe = b"MZ".to_vec();
+        exe.extend([0xbd, 0x04, 0xef, 0xfe, 0, 0, 1, 0]);
+        exe.extend((99u32 << 16).to_le_bytes());
+        exe.extend(0u32.to_le_bytes());
+        let source = dir.join("download.exe");
+        atomic(&source, &exe).unwrap();
+        assert!(stage(&dir, &source, "98.0.0").is_err());
+        let (_, installed) = stage(&dir, &source, "99.0.0").unwrap();
+        atomic(&dir.join("active.txt"), b"99.0.0").unwrap();
+        assert_eq!(selected(&dir, VERSION), Some(installed.clone()));
+        exe.push(0);
+        atomic(&installed, &exe).unwrap();
         assert!(selected(&dir, VERSION).is_none());
-        bytes[2200] ^= 1;
-        assert!(verified(&bytes).is_none());
-        atomic(&installed, &bytes).unwrap();
-        assert!(selected(&dir, "0.4.0").is_none());
-        stage(&dir, &signed).unwrap();
-        assert!(selected(&dir, "0.4.0").is_some());
-        if let Some(old) = std::env::var_os("TIMOR_PREVIOUS") {
-            assert!(validate_legacy(Path::new(&old)));
-        }
-        assert!(
-            dir.starts_with(std::env::temp_dir())
-                && dir
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("Timor-update-")
-        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

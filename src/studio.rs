@@ -581,7 +581,10 @@ impl Desk {
                 );
                 self.s.text(
                     [x + 97, y + 126, 449, 23],
-                    "Windows x64     /     Локальные обновления",
+                    &format!(
+                        "Репозиторий: {}",
+                        online::REPOSITORY.unwrap_or("не привязан к этой сборке")
+                    ),
                     13,
                     D,
                     false,
@@ -597,27 +600,17 @@ impl Desk {
                         .as_ref()
                         .map(|(v, _)| format!("Доступна версия {v}"))
                         .unwrap_or_else(|| {
-                            "Выберите подписанный файл Timor.exe или проверьте папку обновлений."
+                            "Обновления берутся только из репозитория этой сборки."
                                 .into()
                         }),
                 );
-                if self.center.candidate.is_some() {
+                if self.center.offers_download() {
+                    self.btn([x, y + 252, 177, 35], "Обновить", Maintenance(8), true);
+                } else if self.center.candidate.is_some() {
                     self.btn([x, y + 252, 177, 35], "Установить", Maintenance(3), true);
                 } else {
                     self.btn([x, y + 252, 177, 35], "Проверить", Maintenance(0), true);
                 }
-                self.btn(
-                    [x + 185, y + 252, 177, 35],
-                    "Выбрать файл",
-                    Maintenance(1),
-                    false,
-                );
-                self.btn(
-                    [x + 370, y + 252, 185, 35],
-                    "Папка обновлений",
-                    Maintenance(6),
-                    false,
-                );
                 self.title(x, y + 312, "Предыдущая версия");
                 let previous = self.center.previous.as_ref().map(|(v, _)| v.clone());
                 self.sub(

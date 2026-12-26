@@ -25,6 +25,7 @@ mod shell;
 mod studio;
 mod tray;
 mod ui;
+mod online;
 mod updates;
 mod words;
 use draw::*;
@@ -1187,10 +1188,7 @@ unsafe fn run() {
         d.open = true;
         startup_status("checking-local-updates", None);
         d.center.refresh();
-        d.center.check();
-        if d.center.candidate.is_some() {
-            d.tab = 8;
-        }
+        d.center.check_online();
     }
     SendMessageW(hw, WM_SETICON, ICON_SMALL as _, tray::icon(16) as _);
     SendMessageW(hw, WM_SETICON, ICON_BIG as _, tray::icon(48) as _);
@@ -1344,6 +1342,9 @@ unsafe fn run() {
                         .sleep
                         .store(d.hidden || !d.local.is_empty(), Ordering::Relaxed);
                     d.refresh();
+                    if d.online_update(hw) {
+                        d.cached.clear();
+                    }
                     if let Some(b) = dock.as_mut() {
                         b.update(&d);
                     }
