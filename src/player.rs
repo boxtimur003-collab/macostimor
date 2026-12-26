@@ -1,9 +1,11 @@
 use windows::{
-    core::{Result, HSTRING},
+    core::{Error, Result, HRESULT, HSTRING},
     Foundation::TimeSpan,
     Media::{Audio::*, Render::AudioRenderCategory},
     Storage::StorageFile,
 };
+// HRESULT of ERROR_NOT_FOUND: no usable audio output.
+const NO_DEVICE: HRESULT = HRESULT(0x80070490_u32 as i32);
 pub struct Player {
     graph: AudioGraph,
     node: AudioFileInputNode,
@@ -13,16 +15,27 @@ pub struct Player {
 impl Player {
     pub fn open(file: &str, gains: [i8; 10]) -> Result<Self> {
         let settings = AudioGraphSettings::Create(AudioRenderCategory::Media)?;
-        let graph = AudioGraph::CreateAsync(&settings)?.get()?.Graph()?;
-        let output = graph
-            .CreateDeviceOutputNodeAsync()?
-            .get()?
-            .DeviceOutputNode()?;
+        // On failure Windows returns S_OK and a null object, so check the status.
+        let created = AudioGraph::CreateAsync(&settings)?.get()?;
+        let status = created.Status()?;
+        if status != AudioGraphCreationStatus::Success {
+            return Err(Error::new(NO_DEVICE, format!("AudioGraph: {status:?}")));
+        }
+        let graph = created.Graph()?;
+        let created = graph.CreateDeviceOutputNodeAsync()?.get()?;
+        let status = created.Status()?;
+        if status != AudioDeviceNodeCreationStatus::Success {
+            return Err(Error::new(NO_DEVICE, format!("Audio output: {status:?}")));
+        }
+        let output = created.DeviceOutputNode()?;
         let source = StorageFile::GetFileFromPathAsync(&HSTRING::from(file))?.get()?;
-        let node = graph
-            .CreateFileInputNodeAsync(&source)?
-            .get()?
-            .FileInputNode()?;
+        let created = graph.CreateFileInputNodeAsync(&source)?.get()?;
+        let status = created.Status()?;
+        if status != AudioFileNodeCreationStatus::Success {
+            let code = created.ExtendedError()?;
+            return Err(Error::new(code, format!("Audio file: {status:?}")));
+        }
+        let node = created.FileInputNode()?;
         node.AddOutgoingConnection(&output)?;
         let mut eq = Vec::new();
         for group in 0..3 {
@@ -118,7 +131,16 @@ fn silent_file() {
     v.resize(88244, 0);
     let file = std::env::temp_dir().join(format!("timor-silence-{}.wav", std::process::id()));
     std::fs::write(&file, v).unwrap();
-    let p = Player::open(&file.to_string_lossy(), [0; 10]).unwrap();
+    let p = match Player::open(&file.to_string_lossy(), [0; 10]) {
+        Ok(p) => p,
+        // Hosted CI runners have no sound card. Elsewhere this is a failure.
+        Err(e) if e.code() == NO_DEVICE && std::env::var_os("CI").is_some() => {
+            eprintln!("silent_file skipped: {}", e.message());
+            let _ = std::fs::remove_file(file);
+            return;
+        }
+        Err(e) => panic!("Player::open: {e:?}"),
+    };
     assert!((p.duration() - 1.).abs() < 0.05);
     p.adjust([3, 0, -3, 1, 0, 2, 0, -1, 2, -1]).unwrap();
     p.play(true).unwrap();

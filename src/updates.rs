@@ -149,11 +149,21 @@ fn date() -> String {
     }
 }
 fn backup(dir: &Path, exe: &Path) -> io::Result<PathBuf> {
-    let target = dir
-        .join("Backups")
-        .join(format!("{} Timor {}", date(), VERSION));
-    fs::create_dir_all(target.parent().unwrap())?;
-    fs::create_dir(&target)?;
+    let backups = dir.join("Backups");
+    fs::create_dir_all(&backups)?;
+    // Two copies can get the same timestamp: wait for the clock to move on.
+    let mut tries = 0;
+    let target = loop {
+        let target = backups.join(format!("{} Timor {}", date(), VERSION));
+        match fs::create_dir(&target) {
+            Ok(()) => break target,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 100 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => return Err(e),
+        }
+    };
     for name in ["desktop.json", "note.txt"] {
         let src = dir.join(name);
         if src.try_exists()? {
