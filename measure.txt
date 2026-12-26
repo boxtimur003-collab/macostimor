@@ -1,0 +1,5 @@
+visible frames=75 elapsed=5.025 cpu_one_core=6.218% avg_tick_ms=3.658 ws_mib=30.03
+default frames=60 elapsed=5.020 cpu_one_core=4.358% avg_tick_ms=4.772 ws_mib=30.09
+partial frames=15 elapsed=5.005 cpu_one_core=2.498% avg_tick_ms=8.073 ws_mib=30.11
+static frames=2 elapsed=5.012 cpu_one_core=0.624% avg_tick_ms=11.814 ws_mib=30.12
+covered frames=0 elapsed=5.002 cpu_one_core=0.000% avg_tick_ms=0.030 ws_mib=29.11

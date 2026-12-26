@@ -1,0 +1,73 @@
+name: Build Timor Windows x64 (unsigned)
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install official Rust GNU toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+          rustc +stable-x86_64-pc-windows-gnu -vV
+          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler unavailable' }
+          # Prefer the official toolchain's bundled GNU linker. If the hosted
+          # runner supplies native MinGW, make its matching tools visible.
+          $mingw = 'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin'
+          if (Test-Path (Join-Path $mingw 'gcc.exe')) {
+            $mingw | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Run unit tests with disposable app data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testRoot = Join-Path $env:RUNNER_TEMP 'timor-unit-test-profile'
+          New-Item -ItemType Directory -Force -Path "$testRoot\local","$testRoot\roaming","$testRoot\tmp" | Out-Null
+          $env:LOCALAPPDATA = "$testRoot\local"
+          $env:APPDATA = "$testRoot\roaming"
+          $env:TEMP = "$testRoot\tmp"
+          $env:TMP = "$testRoot\tmp"
+          # No private signing input. The original signed_store test requires
+          # a signed fixture, which is intentionally absent in unsigned CI.
+          Remove-Item Env:TIMOR_RELEASE,Env:TIMOR_PREVIOUS -ErrorAction SilentlyContinue
+          cargo +stable-x86_64-pc-windows-gnu test --locked --release -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed' }
+      - name: Build portable Windows x64 EXE (unsigned)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Do not use target-cpu=native; the artifact should work on Windows x64
+          # beyond the hosted runner's own CPU.
+          cargo +stable-x86_64-pc-windows-gnu build --locked --release
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
+          $exe = 'target\release\Timor.exe'
+          if (!(Test-Path $exe -PathType Leaf)) { throw 'Timor.exe not built' }
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+          if ($bytes.Length -lt 4096 -or $bytes[0] -ne 77 -or $bytes[1] -ne 90) { throw 'Invalid PE' }
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ($pe -lt 64 -or $pe -gt ($bytes.Length - 26) -or [BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes, $pe + 24) -ne 0x20b) { throw 'Expected PE32+ x64' }
+          $tag = [Text.Encoding]::ASCII.GetString($bytes, $bytes.Length - 280, 8)
+          if ($tag -eq 'TIMORV01') { throw 'Unexpected managed-release signature trailer' }
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item $exe out\Timor.exe
+          $hash = (Get-FileHash out\Timor.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Timor.exe" | Set-Content -Encoding ascii out\SHA256SUMS.txt
+          'Unsigned local build only. This is not a trusted managed update and native UI launch must be tested separately.' | Set-Content -Encoding utf8 out\BUILD-NOTES.txt
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Timor-Windows-x64-unsigned
+          path: out/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,12 @@
+/target/
+/out/
+*.dpapi
+*.p12
+*.pfx
+*.pem
+*.jks
+*.keystore
+*-local-key*
+*.exe
+*.dll
+*.pdb

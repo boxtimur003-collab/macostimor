@@ -1,0 +1,1 @@
+native visible=1 active=false bounds=1920x1080 ticks=5 hidden=true ws_mib=35.68 covered_self=true icon=true tray=true
