@@ -5,6 +5,20 @@ pub fn mix(a: u32, b: u32, v: f32) -> u32 {
     let ch = |mask| (((a & mask) * (256 - n) + (b & mask) * n) >> 8) & mask;
     ch(0xff00ff) | ch(0xff00)
 }
+/// Marks pixels no widget has painted, see Desk::paint.
+pub const EMPTY: u32 = 0x55112233;
+fn blend(p: &mut u32, c: u32, a: f32) {
+    if *p == EMPTY {
+        // Nothing to smooth against: avoid a coloured fringe.
+        if a >= 0.5 {
+            *p = c;
+        }
+    } else if a >= 1. {
+        *p = c;
+    } else if a > 0. {
+        *p = mix(*p, c, a);
+    }
+}
 fn bgr(c: u32) -> u32 {
     c.swap_bytes() >> 8
 }
@@ -15,7 +29,7 @@ pub struct Surface {
     ptr: *mut u32,
     pub w: i32,
     pub h: i32,
-    fonts: HashMap<(i32, bool), HFONT>,
+    fonts: HashMap<(i32, i32), HFONT>,
     pub scale: f32,
 }
 impl Drop for Surface {
@@ -74,15 +88,61 @@ impl Surface {
         image::save_buffer(path, &rgb, w as _, h as _, image::ColorType::Rgb8).unwrap();
     }
     pub fn rect(&mut self, r: R, c: u32, rad: i32) {
+        self.rounded(r, c, c, rad as f32);
+    }
+    /// Rounded tile with a vertical gradient, as dock icons on macOS.
+    pub fn squircle(&mut self, r: R, top: u32, bottom: u32) {
+        self.rounded(r, top, bottom, r[2] as f32 * 0.23);
+    }
+    // Anti-aliased: GDI's RoundRect leaves jagged corners.
+    fn rounded(&mut self, r: R, top: u32, bottom: u32, rad: f32) {
         unsafe {
-            let [x, y, w, h] = r.map(|n| self.px(n));
-            let d = self.px(rad * 2);
-            let brush = SelectObject(self.dc, GetStockObject(DC_BRUSH));
-            let pen = SelectObject(self.dc, GetStockObject(NULL_PEN));
-            SetDCBrushColor(self.dc, bgr(c));
-            RoundRect(self.dc, x, y, x + w + 1, y + h + 1, d, d);
-            SelectObject(self.dc, brush);
-            SelectObject(self.dc, pen);
+            GdiFlush();
+        }
+        let [x, y, w, h] = r.map(|n| self.px(n));
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let radius = (rad * self.scale).min(w.min(h) as f32 / 2.);
+        let (sw, sh) = (self.w, self.h);
+        let buf = self.data();
+        for j in (-y).max(0)..h.min(sh - y) {
+            let color = mix(top, bottom, j as f32 / h as f32);
+            let dy = (radius - (j.min(h - 1 - j) as f32 + 0.5)).max(0.);
+            for i in (-x).max(0)..w.min(sw - x) {
+                let dx = (radius - (i.min(w - 1 - i) as f32 + 0.5)).max(0.);
+                let cover = if dx > 0. && dy > 0. {
+                    (radius - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0., 1.)
+                } else {
+                    1.
+                };
+                blend(&mut buf[((y + j) * sw + x + i) as usize], color, cover);
+            }
+        }
+    }
+    /// Draws a premultiplied icon scaled with a good filter.
+    pub fn image(&mut self, r: R, icon: &mut icons::Icon) {
+        unsafe {
+            GdiFlush();
+        }
+        let [x, y, w, _] = r.map(|n| self.px(n));
+        if w <= 0 {
+            return;
+        }
+        let picture = icon.sized(w as u32);
+        let (sw, sh) = (self.w, self.h);
+        let buf = self.data();
+        for (i, j, p) in picture.enumerate_pixels() {
+            let (dx, dy) = (x + i as i32, y + j as i32);
+            let [red, green, blue, alpha] = p.0.map(u32::from);
+            if alpha == 0 || dx < 0 || dy < 0 || dx >= sw || dy >= sh {
+                continue;
+            }
+            let dst = &mut buf[(dy * sw + dx) as usize];
+            let keep = 255 - alpha;
+            let under = if *dst == EMPTY { 0 } else { *dst };
+            let channel = |c: u32, shift: u32| (c + ((under >> shift) & 255) * keep / 255).min(255) << shift;
+            *dst = channel(red, 16) | channel(green, 8) | channel(blue, 0);
         }
     }
     pub fn card(&mut self, r: R) {
@@ -91,16 +151,25 @@ impl Surface {
         self.rect([x + 1, y + 1, w - 2, h - 2], 0x12141a, 17);
     }
     pub fn text(&mut self, r: R, s: &str, size: i32, c: u32, center: bool, bold: bool) {
+        let weight = if bold { 650 } else { 400 };
+        self.draw_text(r, s, size, c, center, weight);
+    }
+    /// An icon from the system icon font (Windows 10 and 11).
+    pub fn glyph(&mut self, r: R, code: char, size: i32, c: u32) {
+        self.draw_text(r, code.encode_utf8(&mut [0; 4]), size, c, true, 0);
+    }
+    // Weight 0 selects the icon font.
+    fn draw_text(&mut self, r: R, s: &str, size: i32, c: u32, center: bool, weight: i32) {
         unsafe {
             let [x, y, w, h] = r.map(|n| self.px(n));
             let n = self.px(size);
-            let f = *self.fonts.entry((n, bold)).or_insert_with(|| {
+            let f = *self.fonts.entry((n, weight)).or_insert_with(|| {
                 CreateFontW(
                     -n,
                     0,
                     0,
                     0,
-                    if bold { 650 } else { 400 },
+                    weight,
                     0,
                     0,
                     0,
@@ -109,7 +178,12 @@ impl Surface {
                     0,
                     CLEARTYPE_QUALITY as _,
                     0,
-                    wide("Segoe UI").as_ptr(),
+                    wide(if weight == 0 {
+                        "Segoe MDL2 Assets"
+                    } else {
+                        "Segoe UI"
+                    })
+                    .as_ptr(),
                 )
             });
             let prev = SelectObject(self.dc, f);

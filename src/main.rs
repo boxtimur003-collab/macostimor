@@ -17,9 +17,9 @@ use windows_sys::Win32::{
     },
 };
 mod art;
-mod bar;
 mod draw;
 mod extras;
+mod icons;
 mod media;
 mod shell;
 mod studio;
@@ -126,8 +126,6 @@ struct Config {
     #[serde(default)]
     plain: bool,
     #[serde(default)]
-    quiet_dock: bool,
-    #[serde(default)]
     solid: bool,
     #[serde(default)]
     dim: u8,
@@ -146,7 +144,6 @@ impl Default for Config {
             online: false,
             dock_size: 1,
             plain: false,
-            quiet_dock: false,
             solid: false,
             dim: 1,
             style: 0,
@@ -239,7 +236,6 @@ enum Act {
     Pin,
     User(usize),
     App(usize),
-    Window(HWND),
     Key(u8),
     Focus(u64),
     Drag(usize),
@@ -254,7 +250,6 @@ enum Act {
     Bin,
     DockSize(u8),
     Plain,
-    QuietDock,
     Solid,
     Dim(u8),
     Style(u8),
@@ -265,13 +260,18 @@ enum Act {
     Preset(usize),
     Online,
     CustomChange(usize),
-    Dock,
+    Minimize,
+    Apps,
+    CloseLaunchpad,
+    PickApp(usize),
+    Page(usize),
     Noop,
 }
 struct Desk {
     center: updates::Center,
     tab: u8,
-    quick: Vec<(String, String, HICON)>,
+    quick: Vec<(String, String, Option<icons::Icon>)>,
+    pad: icons::Launchpad,
     thumbs: Vec<Vec<u32>>,
     history: [u8; 36],
     still: Vec<(u32, i32, i32, Vec<u32>)>,
@@ -285,7 +285,6 @@ struct Desk {
     finder: words::Finder,
     battery: u8,
     ac: bool,
-    system_bar: bool,
     stamp: u64,
     vid_time: Instant,
 
@@ -309,8 +308,7 @@ struct Desk {
     levels: [f32; 60],
     words: Vec<(u32, String)>,
     photo: Vec<u32>,
-    tasks: Vec<(HWND, String)>,
-    icons: Vec<HICON>,
+    icons: Vec<Option<icons::Icon>>,
     hover: Option<Act>,
     local: String,
     hidden: bool,
@@ -323,6 +321,7 @@ impl Desk {
             center: Default::default(),
             tab: 0,
             quick: shell::shortcuts(),
+            pad: Default::default(),
             thumbs: vec![],
             history: [0; 36],
             still: vec![],
@@ -336,7 +335,6 @@ impl Desk {
             finder: Default::default(),
             battery: 255,
             ac: true,
-            system_bar: false,
             stamp: 0,
             vid_time: Instant::now(),
             cached: vec![],
@@ -359,7 +357,6 @@ impl Desk {
             levels: [0.; 60],
             words: vec![],
             photo: vec![],
-            tasks: vec![],
             icons: vec![],
             hover: None,
             local: String::new(),
@@ -434,22 +431,8 @@ impl Desk {
         }
     }
     unsafe fn icons(&mut self) {
-        for i in self.icons.drain(..) {
-            if !i.is_null() {
-                DestroyIcon(i);
-            }
-        }
-        for p in &self.c.pins {
-            let mut info: SHFILEINFOW = zeroed();
-            SHGetFileInfoW(
-                wide(p).as_ptr(),
-                0,
-                &mut info,
-                size_of::<SHFILEINFOW>() as _,
-                SHGFI_ICON,
-            );
-            self.icons.push(info.hIcon);
-        }
+        self.icons = icons::load_all(self.c.pins.clone()).join().unwrap_or_default();
+        self.icons.resize_with(self.c.pins.len(), || None);
     }
     unsafe fn refresh(&mut self) {
         let mut power: windows_sys::Win32::System::Power::SYSTEM_POWER_STATUS = zeroed();
@@ -482,12 +465,12 @@ impl Desk {
                         null_mut(),
                         wide("Время вышло").as_ptr(),
                         wide("Timor • Фокус").as_ptr(),
-                        MB_OK | MB_ICONINFORMATION,
+                        MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST,
                     );
                 });
             }
         }
-        if !self.hidden || self.system_bar {
+        if !self.hidden {
             if self.profile().cards[5][2] != 0 {
                 if let Ok(txt) = fs::read_to_string(path().join("note.txt")) {
                     self.c.note = txt;
@@ -516,8 +499,6 @@ impl Desk {
             }
             self.finder
                 .poll(&self.track, &self.local, self.c.online, &mut self.words);
-            self.tasks.clear();
-            EnumWindows(Some(list_windows), &mut self.tasks as *mut _ as _);
             use std::hash::{Hash, Hasher};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             (
@@ -530,7 +511,6 @@ impl Desk {
                 &self.track.name,
                 &self.track.artist,
                 self.track.seconds as u64,
-                &self.tasks,
                 &self.c.note,
                 self.words.len(),
             )
@@ -557,13 +537,13 @@ impl Desk {
             Bin => launch("shell:RecycleBinFolder"),
             DockSize(i) => self.c.dock_size = i,
             Plain => self.c.plain = !self.c.plain,
-            QuietDock => self.c.quiet_dock = !self.c.quiet_dock,
             Solid => self.c.solid = !self.c.solid,
             Dim(n) => self.c.dim = n,
             Style(n) => self.c.style = n,
             EqSlide(_) | Seek | Noop => return,
-            Dock => {
-                self.system_bar = !self.system_bar;
+            Minimize => {
+                ShowWindow(hw, SW_MINIMIZE);
+                return;
             }
             Tab(n) => {
                 self.tab = n;
@@ -635,11 +615,27 @@ impl Desk {
                     self.wallpaper();
                 }
             }
+            Apps => self.pad.show(false),
+            CloseLaunchpad => self.pad.open = false,
+            Page(n) => self.pad.page = n,
+            PickApp(i) => {
+                let Some(path) = self.pad.apps.get(i).map(|a| a.1.clone()) else {
+                    return;
+                };
+                if right || self.pad.pick {
+                    self.toggle_pin(path);
+                } else {
+                    self.pad.open = false;
+                    launch(&path);
+                }
+            }
             Pin => {
-                if self.c.pins.len() < 6 {
-                    if let Some(f) = choose(hw, "Программы\0*.exe;*.lnk\0") {
-                        self.c.pins.push(f);
-                        self.icons();
+                if !self.pad.open {
+                    self.open = false;
+                    self.pad.show(true);
+                } else if let Some(f) = choose(hw, "Программы\0*.exe;*.lnk\0") {
+                    if !self.c.pins.contains(&f) {
+                        self.toggle_pin(f);
                     }
                 }
             }
@@ -660,14 +656,6 @@ impl Desk {
                     "ms-settings:",
                 ][i],
             ),
-            Window(w) => {
-                if IsWindow(w) != 0 {
-                    if IsIconic(w) != 0 {
-                        ShowWindowAsync(w, SW_RESTORE);
-                    }
-                    SetForegroundWindow(w);
-                }
-            }
             Key(k) => {
                 if k == 179 && !self.local.is_empty() {
                     if let Some(p) = &self.player {
@@ -785,7 +773,6 @@ impl Desk {
                 | Reset
                 | Online
                 | Plain
-                | QuietDock
                 | Solid
                 | DockSize(_)
                 | Dim(_)
@@ -834,21 +821,6 @@ unsafe fn cloaked(w: HWND) -> bool {
     DwmGetWindowAttribute(w, DWMWA_CLOAKED as _, (&mut v as *mut u32).cast(), 4);
     v != 0
 }
-unsafe extern "system" fn list_windows(w: HWND, l: LPARAM) -> i32 {
-    let tasks = &mut *(l as *mut Vec<(HWND, String)>);
-    if IsWindowVisible(w) != 0
-        && GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
-        && GetWindow(w, GW_OWNER).is_null()
-        && w != GetShellWindow()
-    {
-        let mut buf = [0; 160];
-        if GetWindowTextW(w, buf.as_mut_ptr(), 160) > 0 && !cloaked(w) {
-            tasks.push((w, utf(&buf)));
-        }
-    }
-    (tasks.len() < 10) as i32
-}
-
 unsafe fn startup(set: Option<bool>) -> bool {
     use windows_sys::Win32::System::Registry::*;
     let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -880,10 +852,12 @@ unsafe fn startup(set: Option<bool>) -> bool {
         null_mut(),
     ) == 0
 }
-unsafe fn workarea() -> RECT {
-    let mut r: RECT = zeroed();
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut r as *mut RECT).cast(), 0);
-    r
+/// Whole monitor the window is on: the app is full screen.
+unsafe fn screen(hw: HWND) -> RECT {
+    let mut info: MONITORINFO = zeroed();
+    info.cbSize = size_of::<MONITORINFO>() as u32;
+    GetMonitorInfoW(MonitorFromWindow(hw, MONITOR_DEFAULTTOPRIMARY), &mut info);
+    info.rcMonitor
 }
 unsafe fn is_desktop(win: HWND) -> bool {
     if win == GetShellWindow() || win.is_null() {
@@ -909,58 +883,13 @@ unsafe fn covered(win: HWND, r: RECT) -> bool {
         && f.right >= r.right - 2
         && f.bottom >= r.bottom - 2
 }
-unsafe fn lower(hw: HWND) {
-    // Keep the panel below applications but above the Explorer desktop.
-    let mut w = GetTopWindow(null_mut());
-    let defview = wide("SHELLDLL_DefView");
-    let mut last = null_mut();
-    let mut seen = false;
-    for _ in 0..2048 {
-        if w.is_null() {
-            break;
-        }
-        if w == hw {
-            seen = true;
-        } else if IsWindowVisible(w) != 0 {
-            if w == GetShellWindow()
-                || !FindWindowExW(w, null_mut(), defview.as_ptr(), null()).is_null()
-            {
-                break;
-            }
-            if GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
-                last = w;
-                seen = false;
-            }
-        }
-        w = GetWindow(w, GW_HWNDNEXT);
-    }
-    if !seen || IsWindowVisible(hw) == 0 || IsIconic(hw) != 0 {
-        if IsIconic(hw) != 0 {
-            ShowWindow(hw, SW_SHOWNOACTIVATE);
-        }
-        SetWindowPos(
-            hw,
-            last,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER,
-        );
-    }
-}
 unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        tray::NOTIFY => {
-            tray::callback(hw, lp as u32);
-            0
-        }
         WM_CLOSE | WM_DESTROY => {
             PostQuitMessage(0);
             0
         }
         WM_ERASEBKGND => 1,
-        WM_MOUSEACTIVATE => MA_NOACTIVATE as _,
         WM_PAINT => {
             let mut ps = zeroed();
             let dc = BeginPaint(hw, &mut ps);
@@ -1011,17 +940,10 @@ fn valid_workarea(r: RECT) -> bool {
         _ => false,
     }
 }
-unsafe fn lift_visible(hw: HWND) -> bool {
-    // Own window only. Not a shell replacement, not topmost, no focus steal.
-    SetWindowPos(
-        hw,
-        HWND_TOP,
-        0,
-        0,
-        0,
-        0,
-        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-    ) != 0 && IsWindowVisible(hw) != 0
+unsafe fn reveal(hw: HWND) -> bool {
+    ShowWindow(hw, if IsIconic(hw) != 0 { SW_RESTORE } else { SW_SHOW });
+    SetForegroundWindow(hw);
+    IsWindowVisible(hw) != 0
 }
 fn rate(hidden: bool, other: bool, fps: u32) -> u32 {
     if hidden {
@@ -1039,7 +961,6 @@ unsafe fn run() {
     let args: Vec<_> = std::env::args().collect();
     if args.iter().any(|a| a == "--preview") {
         let mut d = Desk::new(1920, 1080, Config::default());
-        d.tasks.clear();
         d.track = Track::default();
         d.phase = 0.56;
         d.paint(0.);
@@ -1062,7 +983,7 @@ unsafe fn run() {
             (0, "Settings.png"),
             (6, "Audio.png"),
             (3, "Builder.png"),
-            (4, "Dock.png"),
+            (4, "Panel.png"),
             (2, "Colors.png"),
         ] {
             d.tab = i;
@@ -1107,7 +1028,7 @@ unsafe fn run() {
         }
         if PostMessageW(prior, WM_APP + 10, 0, 0) == 0 && !smoke {
             let code = GetLastError();
-            startup_error("existing-window", "Timor уже запущен, но окно не ответило. Закройте предыдущий Timor через трей и повторите запуск.", Some(code));
+            startup_error("existing-window", "Timor уже запущен, но окно не ответило. Закройте предыдущий Timor и повторите запуск.", Some(code));
         }
         true
     };
@@ -1137,7 +1058,7 @@ unsafe fn run() {
         }
         return;
     }
-    let mut r = workarea();
+    let mut r = screen(null_mut());
     if !valid_workarea(r) {
         if !smoke {
             startup_error("workarea-invalid", "Windows не вернула доступную рабочую область. Timor завершит работу.", None);
@@ -1145,16 +1066,14 @@ unsafe fn run() {
         return;
     }
     let hw = CreateWindowExW(
-        WS_EX_NOACTIVATE
-            | WS_EX_TOOLWINDOW
-            | if smoke {
-                WS_EX_LAYERED | WS_EX_TRANSPARENT
-            } else {
-                0
-            },
+        if smoke {
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT
+        } else {
+            WS_EX_APPWINDOW
+        },
         name.as_ptr(),
         wide("Timor").as_ptr(),
-        WS_POPUP,
+        WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
         r.left,
         r.top,
         r.right - r.left,
@@ -1181,30 +1100,18 @@ unsafe fn run() {
         r.bottom - r.top,
         if smoke { Config::default() } else { load() },
     ));
-    // A normal launch must reveal the actual settings UI; the smoke fixture
-    // remains an intentionally transparent, noninteractive desktop window.
-    let mut lifted = !smoke;
     if !smoke {
-        d.open = true;
         startup_status("checking-local-updates", None);
         d.center.refresh();
         d.center.check_online();
     }
     SendMessageW(hw, WM_SETICON, ICON_SMALL as _, tray::icon(16) as _);
     SendMessageW(hw, WM_SETICON, ICON_BIG as _, tray::icon(48) as _);
-    let tray_restart = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
-    let tray_ok = tray::set(hw, true);
-    if !smoke && !tray_ok {
-        startup_error("tray-unavailable", "Не удалось добавить значок в область уведомлений. Timor завершит работу, чтобы не остаться скрытым фоновым процессом.", None);
-        DestroyWindow(hw);
-        return;
-    }
     if !smoke {
         startup_status("drawing-first-frame", None);
     }
     d.paint(0.);
     SetWindowLongPtrW(hw, GWLP_USERDATA, &d.s as *const _ as _);
-    let mut dock: Option<bar::Bar> = None;
     let mut msg: MSG = zeroed();
     let mut last = Instant::now();
     let started = last;
@@ -1216,20 +1123,18 @@ unsafe fn run() {
         if !smoke {
             startup_error("timer-failed", "Не удалось запустить обновление интерфейса. Timor завершит работу.", Some(code));
         }
-        tray::set(hw, false);
         SetWindowLongPtrW(hw, GWLP_USERDATA, 0);
         DestroyWindow(hw);
         return;
     }
-    // Only reveal after the tray and message timer are ready; managed update
-    // confirmation must not mistake a briefly visible failed startup for success.
+    // Reveal only when the timer is ready: update confirmation must not
+    // mistake a briefly visible failed startup for success.
     if smoke {
-        lower(hw);
-    } else if !lift_visible(hw) {
+        ShowWindow(hw, SW_SHOWNOACTIVATE);
+    } else if !reveal(hw) {
         let code = GetLastError();
         startup_error("show-window-failed", "Не удалось показать окно Timor. Программа завершит работу.", Some(code));
         KillTimer(hw, 1);
-        tray::set(hw, false);
         SetWindowLongPtrW(hw, GWLP_USERDATA, 0);
         DestroyWindow(hw);
         return;
@@ -1251,26 +1156,6 @@ unsafe fn run() {
             }
             break;
         }
-        if let Some(b) = dock.as_mut() {
-            if msg.hwnd == b.hw && matches!(msg.message, WM_RBUTTONUP | WM_LBUTTONDOWN) {
-                let x = msg.lParam as i16 as i32;
-                let y = (msg.lParam >> 16) as i16 as i32;
-                let click = if msg.message == WM_RBUTTONUP {
-                    Some(Act::Dock)
-                } else {
-                    b.hits
-                        .iter()
-                        .find(|(r, _)| contains(*r, x, y))
-                        .map(|(_, a)| *a)
-                };
-                if let Some(a) = click {
-                    d.action(hw, a, false);
-                    d.cached.clear();
-                    b.update(&d);
-                }
-                continue;
-            }
-        }
         if msg.hwnd != hw {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -1289,7 +1174,7 @@ unsafe fn run() {
                         let result=format!("native visible={} active={} bounds={}x{} ticks={} hidden={} ws_mib={:.2} covered_self={}",IsWindowVisible(hw),GetForegroundWindow()==hw,rc.right-rc.left,rc.bottom-rc.top,ticks,d.hidden,ws(),covered(hw,r));
                         fs::write(
                             "smoke.txt",
-                            format!("{result} icon={} tray={tray_ok}", !tray::icon(32).is_null()),
+                            format!("{result} icon={}", !tray::icon(32).is_null()),
                         )
                         .unwrap();
                         break;
@@ -1297,7 +1182,7 @@ unsafe fn run() {
                 }
                 if check.elapsed() >= Duration::from_millis(940) {
                     check = Instant::now();
-                    let nr = workarea();
+                    let nr = screen(hw);
                     if (nr.left, nr.top, nr.right, nr.bottom) != (r.left, r.top, r.right, r.bottom)
                         && valid_workarea(nr)
                     {
@@ -1315,12 +1200,10 @@ unsafe fn run() {
                             SWP_NOACTIVATE | SWP_NOZORDER,
                         );
                     }
-                    if !lifted {
-                        lower(hw);
-                    }
                     let fg = GetForegroundWindow();
-                    let other = fg != hw && !is_desktop(fg);
-                    d.hidden = !lifted && other && covered(fg, r);
+                    let other = fg != hw;
+                    // Minimized or behind a full-screen program: stop drawing.
+                    d.hidden = !smoke && (IsIconic(hw) != 0 || other && covered(fg, r));
                     if d.hidden {
                         let since = *d.hidden_at.get_or_insert_with(Instant::now);
                         if d.video.is_some() && (since.elapsed().as_secs() >= 30 || d.low) {
@@ -1342,11 +1225,11 @@ unsafe fn run() {
                         .sleep
                         .store(d.hidden || !d.local.is_empty(), Ordering::Relaxed);
                     d.refresh();
-                    if d.online_update(hw) {
+                    if d.pad.poll() {
                         d.cached.clear();
                     }
-                    if let Some(b) = dock.as_mut() {
-                        b.update(&d);
+                    if d.online_update(hw) {
+                        d.cached.clear();
                     }
                     let idle = d.profile().scene == 11
                         && d.video.is_none()
@@ -1435,17 +1318,8 @@ unsafe fn run() {
                         d.drag = Some((i, x - a, y - b));
                         SetCapture(hw);
                     }
-                    Some(a) if !right || matches!(a, Act::User(_) | Act::Wall) => {
+                    Some(a) if !right || matches!(a, Act::User(_) | Act::Wall | Act::PickApp(_)) => {
                         d.action(hw, a, right);
-                        if d.system_bar && dock.is_none() {
-                            dock = bar::Bar::create(name.as_ptr(), instance);
-                            if dock.is_none() {
-                                d.system_bar = false;
-                            }
-                        }
-                        if let Some(b) = dock.as_mut() {
-                            b.update(&d);
-                        }
                     }
                     _ => {
                         d.open = right && !d.open;
@@ -1454,38 +1328,35 @@ unsafe fn run() {
                 }
                 draw = true;
             }
-            m if m == tray_restart && m != 0 && !smoke => {
-                if !tray::set(hw, true) {
-                    startup_error("tray-restart-failed", "Не удалось восстановить значок Timor после перезапуска панели задач. Timor завершит работу.", None);
-                    run_failed = true;
-                    break;
-                }
+            WM_MOUSEWHEEL if d.pad.open => {
+                d.pad.turn((msg.wParam >> 16) as i16 <= 0);
+                draw = true;
             }
-            m if m == tray::OPEN || m == WM_APP + 10 => {
-                lifted = true;
+            WM_KEYDOWN if msg.wParam == 0x1b => {
+                // Esc closes the topmost panel.
+                if d.pad.open {
+                    d.pad.open = false;
+                } else if d.open {
+                    d.open = false;
+                } else {
+                    d.island = false;
+                    d.clock = false;
+                }
+                draw = true;
+            }
+            m if m == WM_APP + 10 => {
                 d.hidden = false;
-                d.island = false;
-                d.tab = if msg.wParam == 8 { 8 } else { 0 };
-                d.center.refresh();
-                if !lift_visible(hw) {
-                    let code = GetLastError();
-                    if !smoke {
-                        startup_error("reveal-window-failed", "Не удалось снова показать Timor. Программа завершит работу.", Some(code));
-                    }
+                d.cached.clear();
+                if !reveal(hw) {
                     run_failed = true;
                     break;
                 }
-                d.open = true;
                 draw = true;
             }
             _ => {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-        }
-        if lifted && !d.open {
-            lifted = false;
-            lower(hw);
         }
         if draw {
             if msg.message != WM_TIMER {
@@ -1498,7 +1369,6 @@ unsafe fn run() {
         }
     }
     KillTimer(hw, 1);
-    tray::set(hw, false);
     if !smoke && !run_failed {
         if d.center.pending.is_none() {
             d.save();
@@ -1507,7 +1377,6 @@ unsafe fn run() {
     }
     SetWindowLongPtrW(hw, GWLP_USERDATA, 0);
     DestroyWindow(hw);
-    drop(dock);
     let next = d.center.pending.take();
     drop(d);
     if !run_failed {
@@ -1605,7 +1474,6 @@ mod video;
 fn desktop_layout() {
     unsafe {
         let mut d = Desk::new(1920, 1080, Config::default());
-        d.tasks.clear();
         d.track = Track::default();
         d.paint(0.);
         let (w, h) = d.size();

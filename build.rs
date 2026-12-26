@@ -97,33 +97,20 @@ fn icon(n: usize) -> Vec<u8> {
                     if d > 54. {
                         continue;
                     }
-                    let glow = 1. / (1. + ((x - 193.).powi(2) + (y - 178.).powi(2)) / 2300.);
-                    let base = 10. + 23. * (1. - y / 256.).powi(2) + 8. * (1. - x / 256.);
-                    let mut rgb = [base + 100. * glow, base + 2. * glow, base + 6. + 6. * glow];
-                    if d > 51. {
-                        rgb = [83. + 50. * glow, 78., 85.]
-                    }
-                    let r = ((x - 190.).powi(2) + (y - 183.).powi(2)).sqrt();
-                    if r < 22. {
-                        rgb = [255., 62. + (202. - y) * 0.9, 62. + (202. - y) * 0.7];
-                    }
-                    let tt = if n <= 24 {
-                        (x >= 46. && x <= 209. && y >= 54. && y < 95.)
-                            || (x > 104. && x < 149. && y >= 88. && y < 205.)
-                    } else {
-                        let xx = (x - 56.) / 18.;
-                        let yy = (y - 64.) / 18.;
-                        let h = xx.round();
-                        let k = yy.round();
-                        (h >= 0.
-                            && h <= 8.
-                            && k >= 0.
-                            && k <= 7.
-                            && (k <= 1. || h >= 3. && h <= 5.))
-                            && ((xx - h).powi(2) + (yy - k).powi(2)) < 0.204
+                    let t = ((x + y) / 512.).clamp(0., 1.);
+                    let mut rgb = [96. - 72. * t, 82. - 62. * t, 214. - 150. * t];
+                    // Distance to a segment gives the letter rounded ends.
+                    let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
+                        let (dx, dy) = (x1 - x0, y1 - y0);
+                        let k = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+                        ((x - x0 - k * dx).powi(2) + (y - y0 - k * dy).powi(2)).sqrt()
                     };
-                    if tt {
-                        rgb = [255., 253., 249.]
+                    let stroke = if n <= 24 { 22. } else { 17. };
+                    if line(72., 76., 184., 76.) <= stroke || line(128., 76., 128., 192.) <= stroke {
+                        rgb = [255., 255., 255.];
+                    }
+                    if (x - 188.).powi(2) + (y - 184.).powi(2) <= 22. * 22. {
+                        rgb = [255., 92., 92.];
                     }
                     for l in 0..3 {
                         sum[l] += rgb[l];

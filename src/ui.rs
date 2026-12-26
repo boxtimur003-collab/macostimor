@@ -73,7 +73,6 @@ impl Desk {
             self.cached.clear();
         }
         if quiet && self.cached.is_empty() {
-            const EMPTY: u32 = 0x55112233;
             self.s.data().fill(EMPTY);
             let saved = self.levels;
             self.levels = [0.; 60];
@@ -133,7 +132,7 @@ impl Desk {
             for (i, line) in &self.cached {
                 buf[*i..*i + line.len()].copy_from_slice(line);
             }
-            if music && !self.clock && !self.open {
+            if music && !self.clock && !self.open && !self.pad.open {
                 let (w, _) = self.size();
                 if self.profile().cards[2][2] != 0 {
                     let [x, y, a, _] = self.bounds(2);
@@ -223,11 +222,14 @@ impl Desk {
             }
             let _ = b;
         }
+        if self.pad.open {
+            self.hits.clear();
+            self.launchpad(w, h);
+            return;
+        }
         self.custom_card(&clock, &date);
         self.top(w, &clock, &date, accent);
-        if !self.system_bar {
-            self.dock(w, h, accent);
-        }
+        self.dock(w, h);
         if self.island {
             self.island_panel(w, accent);
         }
