@@ -31,7 +31,17 @@ assert len(set(packages)) == len(packages)
 assert all(re.fullmatch('[a-z0-9][a-z0-9.+-]+', pkg) for pkg in packages)
 for name in 'lightdm xfce4-session thunar celluloid xcape rofi plank xfwm4 xfce4-panel live-config-systemd live-boot linux-image-amd64'.split():
     assert name in packages, name
-assert tomllib.loads(read(ROOT/'Cargo.toml'))['package']['name'] == 'timor-center'
+package = tomllib.loads(read(ROOT/'Cargo.toml'))['package']
+assert package['name'] == 'timor-center'
+assert package['rust-version'] == '1.85'
+version = package['version']
+assert tomllib.loads(read(ROOT/'Cargo.lock'))['package'][0]['version'] == version
+assert f'Timor OS Live {version}' in read(ROOT/'README.md')
+assert '0.5' in read(ROOT/'ROADMAP.md')
+for path in ('scripts/build.sh','.github/workflows/timor-iso.yml'):
+    assert f'Timor-OS-{version}-amd64.iso' in read(ROOT/path), path
+for path in ('scripts/usb.py','scripts/0900-timor.hook.chroot'):
+    assert f'Timor OS Live {version}' in read(ROOT/path), path
 assert len(tomllib.loads(read(ROOT/'Cargo.lock'))['package']) == 1
 for path in list((ROOT/'bin').glob('*')) + list((ROOT/'scripts').glob('*.sh')) + list((ROOT/'scripts').glob('*.chroot')):
     assert read(path).startswith('#!/bin/bash\n'), path
@@ -99,6 +109,11 @@ with tempfile.TemporaryDirectory() as work:
     assert 'timor-widgets' in read(stage/'usr/local/bin/timor-session')
     assert (cfg/'timor/widgets').read_text().splitlines()[0]=='1 0 1'
     assert (stage/'usr/share/xfce4/helpers/timor-files.desktop').exists()
+    launcher = read(stage/'usr/local/bin/timor-apps')
+    assert '-modes drun,window' in launcher and 'Control+Tab' in launcher
+    assert 'mode-switcher' in read(stage/'usr/share/timor/launcher.rasi')
+    for key in ('position','zoom-enabled','zoom-percent','hide-mode','pinned-only'):
+        assert 'prop=' + key in read(stage/'usr/local/bin/timor-setting')
     dock = sorted((cfg/'plank/dock1/launchers').glob('*.dockitem'))
     refs = {section(p, 'PlankDockItemPreferences')['Launcher'] for p in dock}
     assert len(refs) == len(dock) == 10

@@ -11,9 +11,9 @@ window {
     background-color: #101328ee;
     padding: 5% 7% 3% 7%;
 }
-mainbox { children: [ inputbar, listview, message ]; spacing: 26px; }
+mainbox { children: [ inputbar, mode-switcher, listview, message ]; spacing: 16px; }
 inputbar {
-    children: [ prompt, entry ];
+    children: [ entry ];
     padding: 13px 22px;
     margin: 0 25%;
     border: 1px;
@@ -22,8 +22,21 @@ inputbar {
     background-color: #ffffff16;
     spacing: 16px;
 }
-prompt { text-color: @dim; }
-entry { placeholder: "Поиск приложений"; placeholder-color: @dim; }
+mode-switcher {
+    margin: 0 34%;
+    padding: 4px;
+    spacing: 4px;
+    border-radius: 14px;
+    background-color: #06091b60;
+}
+button {
+    padding: 7px 4px;
+    border-radius: 11px;
+    font: "Inter Medium 11";
+    text-color: @dim;
+}
+button selected { background-color: #ffffff29; text-color: #ffffff; }
+entry { placeholder: "Поиск по названию"; placeholder-color: @dim; }
 listview {
     columns: 6;
     lines: 4;
@@ -50,10 +63,12 @@ textbox { horizontal-align: 0.5; font: "Inter 10"; text-color: @dim; }
 @media (max-width: 1100) {
     listview { columns: 4; lines: 4; }
     inputbar { margin: 0 12%; }
+    mode-switcher { margin: 0 20%; }
 }
 @media (max-height: 740) {
     listview { lines: 3; }
     element-icon { size: 46px; }
     window { padding: 3% 4%; }
-    mainbox { spacing: 14px; }
+    mainbox { spacing: 8px; }
+    element { padding: 5px 3px; spacing: 4px; }
 }

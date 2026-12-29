@@ -60,7 +60,25 @@ static ITEMS: &[Preference] = &[
             ("66", "66 пикс."),
         ],
     ),
+    Preference(
+        8,
+        "edge",
+        "Положение Dock",
+        &[("left", "Слева"), ("bottom", "Снизу"), ("right", "Справа")],
+    ),
+    Preference(8, "pinned", "Только закреплённые приложения", BOOL),
     Preference(8, "zoom", "Увеличение при наведении", BOOL),
+    Preference(
+        8,
+        "magnification",
+        "Масштаб при наведении",
+        &[
+            ("110", "110 %"),
+            ("126", "126 %"),
+            ("150", "150 %"),
+            ("175", "175 %"),
+        ],
+    ),
     Preference(
         8,
         "hide",

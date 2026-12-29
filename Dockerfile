@@ -12,7 +12,8 @@ COPY src/ src/
 COPY assets/ assets/
 COPY bin/ bin/
 COPY scripts/ scripts/
-RUN cargo test --offline --locked && cargo build --release --offline --locked \
- && bash scripts/prepare.sh
+RUN rustc -Vv && cargo --version && cargo test --offline --locked
+RUN cargo build --release --offline --locked
+RUN bash scripts/prepare.sh
 WORKDIR /build
 ENTRYPOINT ["/bin/bash","/source/scripts/build.sh"]

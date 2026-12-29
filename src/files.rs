@@ -267,7 +267,7 @@ fn spawn(cmd: &str, args: &[&str], path: &Path) {
         })
     });
 }
-fn open(p: &Path, preview: bool) {
+pub(super) fn open(p: &Path, preview: bool) {
     if preview {
         spawn("timor-preview", &[], p);
     } else if p

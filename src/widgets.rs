@@ -109,13 +109,24 @@ fn save(v: &Layout) {
         )
     }
 }
-#[derive(Default)]
 struct Gallery {
     buttons: Vec<Widget>,
     pics: Vec<Widget>,
     size: Vec<Widget>,
     mode: Vec<Widget>,
     toggle: Widget,
+}
+// Rust 1.85 (Debian 13) has no Default implementation for raw GTK pointers.
+impl Default for Gallery {
+    fn default() -> Self {
+        Self {
+            buttons: Vec::new(),
+            pics: Vec::new(),
+            size: Vec::new(),
+            mode: Vec::new(),
+            toggle: null_mut(),
+        }
+    }
 }
 thread_local! {static GALLERY:RefCell<Gallery>=RefCell::new(Gallery::default());}
 unsafe fn select(b: Widget, active: bool) {
@@ -257,7 +268,6 @@ pub unsafe fn gallery(page: Widget) {
     GALLERY.with(|cell| *cell.borrow_mut() = g);
 }
 
-#[derive(Default)]
 struct Runtime {
     layout: Layout,
     reading: Reading,
@@ -270,6 +280,36 @@ struct Runtime {
     screen: [i32; 4],
     dark: bool,
     drag: Option<(usize, i32, i32, i32, i32)>,
+}
+impl Default for Runtime {
+    fn default() -> Self {
+        Self {
+            layout: Layout::default(),
+            reading: Reading::default(),
+            windows: [null_mut(); NUM],
+            images: [null_mut(); NUM],
+            last: std::array::from_fn(|_| String::new()),
+            focus: Focus::default(),
+            last_cpu: None,
+            sample: 0,
+            screen: [0; 4],
+            dark: false,
+            drag: None,
+        }
+    }
+}
+#[test]
+fn no_gtk_handles_before_initialization() {
+    let gallery = Gallery::default();
+    let runtime = Runtime::default();
+    assert!(gallery.toggle.is_null());
+    assert!(runtime
+        .windows
+        .iter()
+        .chain(runtime.images.iter())
+        .all(|p| p.is_null()));
+    assert!(runtime.last.iter().all(String::is_empty));
+    assert!(runtime.drag.is_none());
 }
 thread_local! {static APP:RefCell<Runtime>=RefCell::new(Runtime::default());}
 struct Track {

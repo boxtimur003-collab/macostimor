@@ -1,5 +1,6 @@
 #!/bin/bash
 set -eu
+export PATH="/overlay/usr/local/bin:$PATH"
 rofi -rasi-validate /usr/share/timor/launcher.rasi
 rofi -rasi-validate /usr/share/timor/search.rasi
 /overlay/usr/local/bin/timor-center &
@@ -71,10 +72,25 @@ for i in {1..20}; do test -d "$HOME/TimorFolder" && break; sleep .2; done
 test -d "$HOME/TimorFolder"
 kill "$pid"
 wait "$pid" || true
-/overlay/usr/local/bin/timor-apps &
+# Check Spotlight through its installed entry point and open a test file's parent.
+timor-search &
+pid=$!
+timeout 15s xdotool search --sync --onlyvisible --class '[Rr]ofi' >/dev/null
+sleep .5
+xdotool type --clearmodifiers --delay 35 'Timor-test.txt'
+sleep .35
+python3 scripts/capture.py spotlight
+xdotool key --clearmodifiers alt+Return
+folder_id=$(timeout 12s xdotool search --sync --onlyvisible --name '^Файлы$' | head -n 1)
+wait "$pid"
+folder_pid=$(xdotool getwindowpid "$folder_id")
+test "$(readlink "/proc/$folder_pid/exe")" = /overlay/usr/local/bin/timor-center
+kill "$folder_pid"
+timor-apps &
 pid=$!
 timeout 20s xdotool search --sync --onlyvisible --class '[Rr]ofi' >/dev/null
 sleep .5
+python3 scripts/capture.py launcher
 xdotool key ctrl+space
 for i in {1..20}; do
     if ! kill -0 "$pid" 2>/dev/null; then

@@ -2,7 +2,7 @@
 use super::PAGES;
 use std::{
     env, fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -15,11 +15,31 @@ type Row = (String, String, Target);
 fn safe(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(|c| c.is_control())
 }
-fn app(path: &Path) -> Option<(String, String)> {
-    let f = fs::File::open(path).ok()?;
+// Index the other keyboard layout once per label, without changing the displayed name.
+fn alternate(name: &str) -> String {
+    const US: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,.\x60";
+    const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
+    name.to_lowercase()
+        .chars()
+        .map(|c| {
+            if let Some(i) = US.find(c) {
+                RU.chars().nth(i).unwrap_or(c)
+            } else if let Some(i) = RU.chars().position(|k| k == c) {
+                US.as_bytes()[i] as char
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+fn row_text(name: &str, icon: &str) -> String {
+    format!("{name}\0icon\x1f{icon}\x1fmeta\x1f{}", alternate(name))
+}
+fn app(f: impl Read) -> Option<(String, String)> {
+    let (mut is_app, mut launchable, mut regional) = (false, false, String::new());
     let (mut name, mut ru, mut icon) = (String::new(), String::new(), String::new());
     let mut in_entry = false;
-    for line in BufReader::new(f).lines().take(400) {
+    for line in BufReader::new(f.take(256 * 1024)).lines().take(400) {
         let line = line.ok()?;
         if line.starts_with('[') {
             if in_entry {
@@ -37,15 +57,23 @@ fn app(path: &Path) -> Option<(String, String)> {
         match k {
             "Name" => name = v.into(),
             "Name[ru]" => ru = v.into(),
+            "Name[ru_RU]" => regional = v.into(),
+            "Exec" if !v.is_empty() => launchable = true,
+            "DBusActivatable" if v == "true" => launchable = true,
             "Icon" => icon = v.into(),
             "Hidden" | "NoDisplay" if v == "true" => return None,
-            "OnlyShowIn" if !v.contains("XFCE") => return None,
-            "NotShowIn" if v.contains("XFCE") => return None,
-            "Type" if v != "Application" => return None,
+            "OnlyShowIn" if !v.split(';').any(|de| de == "XFCE") => return None,
+            "NotShowIn" if v.split(';').any(|de| de == "XFCE") => return None,
+            "Type" => is_app = v == "Application",
             _ => {}
         }
     }
-    if !ru.is_empty() {
+    if !is_app || !launchable {
+        return None;
+    }
+    if !regional.is_empty() {
+        name = regional;
+    } else if !ru.is_empty() {
         name = ru;
     }
     if !safe(&name) {
@@ -56,7 +84,35 @@ fn app(path: &Path) -> Option<(String, String)> {
     }
     Some((name, icon))
 }
-fn rows() -> Vec<Row> {
+fn applications(home: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(local) = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        dirs.push(local);
+    } else if home.is_absolute() {
+        dirs.push(home.join(".local/share"));
+    }
+    if home.is_absolute() {
+        dirs.push(home.join(".local/share/flatpak/exports/share"));
+    }
+    if let Some(paths) = env::var_os("XDG_DATA_DIRS").filter(|s| !s.is_empty()) {
+        dirs.extend(env::split_paths(&paths).filter(|p| p.is_absolute()));
+    } else {
+        dirs.extend([
+            PathBuf::from("/usr/local/share"),
+            PathBuf::from("/usr/share"),
+        ]);
+    }
+    dirs.push(PathBuf::from("/var/lib/flatpak/exports/share"));
+    let mut seen = std::collections::BTreeSet::new();
+    dirs.into_iter()
+        .filter(|d| seen.insert(d.clone()))
+        .map(|d| d.join("applications"))
+        .collect()
+}
+fn rows(home: &Path) -> Vec<Row> {
     let mut rows = Vec::new();
     for (i, p) in PAGES.iter().enumerate() {
         for (j, t) in p.2.iter().enumerate() {
@@ -69,30 +125,49 @@ fn rows() -> Vec<Row> {
             }
         }
     }
-    let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
     let mut seen = std::collections::BTreeSet::new();
-    for dir in [
-        home.join(".local/share/flatpak/exports/share/applications"),
-        PathBuf::from("/var/lib/flatpak/exports/share/applications"),
-        PathBuf::from("/usr/share/applications"),
-    ] {
+    for dir in applications(home) {
         let Ok(contents) = fs::read_dir(dir) else {
             continue;
         };
         for f in contents.flatten() {
             let p = f.path();
             if p.extension().is_some_and(|s| s == "desktop") && seen.insert(f.file_name()) {
-                if let Some((name, icon)) = app(&p) {
+                // An override marked Hidden must still mask the lower priority desktop ID.
+                if !p.is_file() || f.file_name() == "timor-search.desktop" {
+                    continue;
+                }
+                if let Some((name, icon)) = fs::File::open(&p).ok().and_then(app) {
                     rows.push((name, icon, Target::App(p)));
                 }
             }
         }
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
-    if !home.is_absolute() {
-        return rows;
+    rows
+}
+fn file_icon(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "svg" => "image-x-generic",
+        "mp4" | "mkv" | "webm" | "mov" | "avi" => "video-x-generic",
+        "mp3" | "flac" | "wav" | "ogg" | "m4a" => "audio-x-generic",
+        "pdf" => "application-pdf",
+        "zip" | "7z" | "gz" | "tar" | "rar" => "package-x-generic",
+        _ => "text-x-generic",
     }
-    let mut queue = std::collections::VecDeque::from([(home.clone(), 0)]);
+}
+// Send app results first, then scan the home directory only while rofi is reading.
+fn files(home: &Path, mut emit: impl FnMut(Row) -> bool) {
+    if !home.is_absolute() || home.parent().is_none() {
+        return;
+    }
+    let mut queue = std::collections::VecDeque::from([(home.to_path_buf(), 0)]);
     let mut budget = 3500;
     while let Some((dir, d)) = queue.pop_front() {
         if budget == 0 {
@@ -125,18 +200,19 @@ fn rows() -> Vec<Row> {
             let icon = if kind.is_dir() {
                 "folder"
             } else {
-                "text-x-generic"
+                file_icon(&f.path())
             };
             let text = f
                 .path()
-                .strip_prefix(&home)
+                .strip_prefix(home)
                 .unwrap()
                 .to_string_lossy()
                 .to_string();
-            rows.push((text, icon.to_string(), Target::File(f.path())));
+            if !emit((text, icon.to_string(), Target::File(f.path()))) {
+                return;
+            }
         }
     }
-    rows
 }
 fn tell(title: &str, text: &str) {
     let _ = Command::new("notify-send")
@@ -144,7 +220,8 @@ fn tell(title: &str, text: &str) {
         .status();
 }
 pub fn index() {
-    let data = rows();
+    let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
+    let mut data = rows(&home);
     let mut cmd = Command::new("rofi");
     let Ok(mut child) = cmd
         .args([
@@ -152,7 +229,9 @@ pub fn index() {
             "-i",
             "-show-icons",
             "-format",
-            "i:s",
+            "i:f",
+            "-kb-custom-1",
+            "Alt+Return",
             "-matching",
             "fuzzy",
             "-p",
@@ -160,7 +239,7 @@ pub fn index() {
             "-theme",
             "/usr/share/timor/search.rasi",
             "-mesg",
-            "Enter   открыть       Ctrl + Enter   вычислить       Esc   закрыть",
+            "Enter   открыть      Alt + Enter   папка      Ctrl + Enter   вычислить",
             "-kb-accept-custom",
             "Control+Return",
         ])
@@ -170,17 +249,26 @@ pub fn index() {
     else {
         return;
     };
-    if let Some(mut out) = child.stdin.take() {
-        for (name, icon, _) in &data {
-            if writeln!(out, "{name}\0icon\x1f{icon}").is_err() {
-                break;
-            }
+    if let Some(pipe) = child.stdin.take() {
+        let mut out = BufWriter::new(pipe);
+        let sent = data
+            .iter()
+            .try_for_each(|(name, icon, _)| writeln!(out, "{}", row_text(name, icon)));
+        if sent.is_ok() && out.flush().is_ok() {
+            files(&home, |row| {
+                if writeln!(out, "{}", row_text(&row.0, &row.1)).is_err() {
+                    return false;
+                }
+                data.push(row);
+                true
+            });
         }
     }
     let Ok(output) = child.wait_with_output() else {
         return;
     };
-    if !output.status.success() {
+    let reveal = output.status.code() == Some(10);
+    if !output.status.success() && !reveal {
         return;
     }
     let text = String::from_utf8_lossy(&output.stdout);
@@ -188,9 +276,31 @@ pub fn index() {
         return;
     };
     let Some((_, _, target)) = raw.parse::<usize>().ok().and_then(|i| data.get(i)) else {
-        calculate(query);
+        if !reveal {
+            if expression(query).is_some() {
+                calculate(query);
+            } else {
+                tell(
+                    "Поиск",
+                    "Совпадений нет. Проверьте запрос или откройте расширенный поиск через Win + F.",
+                );
+            }
+        }
         return;
     };
+    if reveal {
+        if let Target::File(path) = target {
+            if let Some(parent) = path.parent() {
+                let _ = Command::new("timor-files").arg(parent).spawn();
+            }
+        } else {
+            tell(
+                "Поиск",
+                "Выберите файл или папку, чтобы перейти к расположению.",
+            );
+        }
+        return;
+    }
     let mut exec = match target {
         Target::Setting(i, j) => {
             let args = PAGES[*i].2[*j].3;
@@ -204,10 +314,15 @@ pub fn index() {
             c
         }
         Target::File(path) => {
-            let mut c = Command::new("timor-files");
             if path.is_file() {
-                c.arg("--select");
+                super::files::open(path, false);
+                return;
             }
+            if !path.is_dir() {
+                tell("Поиск", "Файл перемещён или удалён.");
+                return;
+            }
+            let mut c = Command::new("timor-files");
             c.arg(path);
             c
         }
@@ -221,6 +336,9 @@ fn expression(s: &str) -> Option<String> {
         .trim()
         .trim_start_matches('=')
         .replace(',', ".")
+        .replace('×', "*")
+        .replace('÷', "/")
+        .replace('−', "-")
         .to_lowercase();
     if s.len() > 96 || !s.contains(|c: char| c.is_ascii_digit()) {
         return None;
@@ -258,7 +376,7 @@ fn expression(s: &str) -> Option<String> {
     if normalized.trim_start().starts_with('-') {
         normalized.insert(0, '0')
     }
-    Some(normalized)
+    Some(normalized.trim().to_owned())
 }
 fn calculate(raw: &str) {
     if let Some(expr) = expression(raw) {
@@ -273,10 +391,7 @@ fn calculate(raw: &str) {
             }
         }
     }
-    tell(
-        "Вычисления",
-        "Например, 125 × 4 введите как 125*4 или 15 км в м",
-    );
+    tell("Вычисления", "Например, 125 × 4 или 15 км в м");
 }
 pub fn compute() {
     if let Some(s) = env::args().nth(2) {
@@ -287,7 +402,40 @@ pub fn compute() {
 mod tests {
     use super::*;
     #[test]
+    fn layout_search() {
+        assert_eq!(alternate("Настройки"), "yfcnhjqrb");
+        assert_eq!(alternate("Firefox"), "ашкуащч");
+        assert_eq!(alternate(&alternate("ёжик")), "ёжик");
+        assert_eq!(
+            row_text("Файлы", "folder"),
+            "Файлы\0icon\x1ffolder\x1fmeta\x1fafqks"
+        );
+        assert_eq!(file_icon(Path::new("Клип.MP4")), "video-x-generic");
+    }
+    #[test]
+    fn desktop_entries() {
+        let base="[Desktop Entry]\nType=Application\nName=Files\nName[ru_RU]=Файлы\nName[ru]=Папки\nExec=files\n";
+        let parse = |extra: &str| app(format!("{base}{extra}").as_bytes());
+        assert_eq!(
+            parse("OnlyShowIn=GNOME;XFCE;\n[Desktop Action Action]\nName=Other")
+                .unwrap()
+                .0,
+            "Файлы"
+        );
+        for bad in [
+            "OnlyShowIn=XFCE2;",
+            "NotShowIn=XFCE;",
+            "Hidden=true",
+            "NoDisplay=true",
+            "Name[ru_RU]=Bad\x1f",
+        ] {
+            assert!(parse(bad).is_none());
+        }
+        assert!(app(b"[Desktop Entry]\nName=Bad\n".as_slice()).is_none());
+    }
+    #[test]
     fn expressions() {
+        assert_eq!(expression("=7×4÷2−1"), Some("7*4/2-1".into()));
         assert!(expression("1,5 км в м").unwrap().contains(" to "));
         assert!(expression("12 * (4-1)").is_some());
         for s in ["1;exit", "read(1)", "$(1)", "--file", "km", "1\n2"] {

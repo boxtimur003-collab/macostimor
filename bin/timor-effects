@@ -13,7 +13,19 @@ xfconf-query -c xfwm4 -p /general/use_compositing -s true
 anim=true
 if [[ $mode == quiet ]]; then anim=false;fi
 xfconf-query -c xsettings -p /Gtk/EnableAnimations -s "$anim"
-gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ zoom-enabled "$anim"
+dock=net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/
+if [[ $mode == quiet ]]; then
+    if [[ ! -e "$cfg/zoom-before-quiet" ]]; then
+        gsettings get "$dock" zoom-enabled >"$cfg/zoom-before-quiet"
+    fi
+    gsettings set "$dock" zoom-enabled false
+elif [[ -f "$cfg/zoom-before-quiet" ]]; then
+    previous=$(cat "$cfg/zoom-before-quiet")
+    if [[ $previous == true || $previous == false ]]; then
+        gsettings set "$dock" zoom-enabled "$previous"
+    fi
+    rm -f -- "$cfg/zoom-before-quiet"
+fi
 if [[ $mode == glass ]]; then
     xfconf-query -c xfwm4 -p /general/use_compositing -s false
     sleep .4
