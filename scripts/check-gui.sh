@@ -43,11 +43,32 @@ sleep .35
 python3 scripts/capture.py power
 kill "$pid"
 wait "$pid" || true
+mkdir -p "$HOME/Documents" "$HOME/Downloads" "$HOME/Pictures"
+printf 'Timor OS\n' >"$HOME/Timor-test.txt"
 /overlay/usr/local/bin/timor-center --files &
 pid=$!
 timeout 12s xdotool search --sync --onlyvisible --name 'Файлы' >/dev/null
 sleep .35
 python3 scripts/capture.py files
+# All operations are confined to the ephemeral account in the Debian builder.
+files_id=$(xdotool search --onlyvisible --name '^Файлы$' | head -n 1)
+xdotool windowfocus --sync "$files_id"
+xdotool key --clearmodifiers ctrl+f
+xdotool type --delay 35 --clearmodifiers 'Timor-test'
+sleep .45
+python3 scripts/capture.py file-search
+xdotool key --clearmodifiers Escape
+sleep .2
+xdotool key --clearmodifiers ctrl+shift+n
+sheet=$(timeout 8s xdotool search --sync --onlyvisible --name '^Новая папка$' | head -n 1)
+test -n "$sheet"
+xdotool windowfocus --sync "$sheet"
+xdotool key --clearmodifiers ctrl+a
+xdotool type --delay 35 --clearmodifiers 'TimorFolder'
+python3 scripts/capture.py new-folder
+xdotool key --clearmodifiers Return
+for i in {1..20}; do test -d "$HOME/TimorFolder" && break; sleep .2; done
+test -d "$HOME/TimorFolder"
 kill "$pid"
 wait "$pid" || true
 /overlay/usr/local/bin/timor-apps &

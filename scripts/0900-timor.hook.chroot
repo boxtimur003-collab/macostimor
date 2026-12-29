@@ -51,4 +51,4 @@ systemctl set-default graphical.target
 rsvg-convert /usr/share/plymouth/themes/timor/line.svg -o /usr/share/plymouth/themes/timor/line.png
 plymouth-set-default-theme timor
 update-initramfs -u -k all
-printf '%s\n' 'Timor OS Live 0.4' >/etc/timor-release
+printf '%s\n' 'Timor OS Live 0.5' >/etc/timor-release

@@ -16,6 +16,8 @@ pub struct Reading {
     pub track: String,
     pub artist: String,
     pub playing: bool,
+    pub elapsed: u64,
+    pub duration: u64,
 }
 impl Default for Reading {
     fn default() -> Self {
@@ -34,7 +36,16 @@ impl Default for Reading {
             track: "Музыка".into(),
             artist: "Выберите запись".into(),
             playing: false,
+            elapsed: 79,
+            duration: 229,
         }
+    }
+}
+fn timestamp(v: u64) -> String {
+    if v >= 3600 {
+        format!("{}:{:02}:{:02}", v / 3600, v % 3600 / 60, v % 60)
+    } else {
+        format!("{}:{:02}", v / 60, v % 60)
     }
 }
 fn escape(t: &str, n: usize) -> String {
@@ -157,18 +168,41 @@ pub fn card(i: usize, size: i32, dark: bool, m: &Reading) -> String {
                     "M-5 -9l14 9-14 9z"
                 }
             );
-            for j in 0..76 {
-                let x = 22. + j as f64 * (w - 44.) / 75.;
-                let h = if m.playing {
-                    2. + ((j as f64 * 1.74).cos() * (j as f64 * 0.27).sin()).abs() * 17.
-                } else {
-                    2.
-                };
+            let (start, end) = (24., w - 24.);
+            let _ = write!(
+                b,
+                r#"<path d="M{start} 154H{end}" stroke="{line}" opacity=".16" stroke-linecap="round" stroke-width="5"/>"#
+            );
+            if m.duration > 0 {
+                let x =
+                    start + (end - start) * (m.elapsed.min(m.duration) as f64 / m.duration as f64);
                 let _ = write!(
                     b,
-                    r#"<path d="M{x:.1} {:.1}v{:.1}" stroke="{accent}" stroke-width="2.8" stroke-linecap="round" opacity=".8"/>"#,
-                    163. - h,
-                    h * 2.
+                    r#"<path d="M{start} 154H{x}" stroke="{accent}" stroke-linecap="round" stroke-width="5"/><circle cx="{x}" cy="154" r="5" fill="{accent}"/>"#
+                );
+                text!(46, 181, 13, 500, 0.82, timestamp(m.elapsed));
+                text!(
+                    w - 48.,
+                    181,
+                    13,
+                    500,
+                    0.82,
+                    format!("−{}", timestamp(m.duration.saturating_sub(m.elapsed)))
+                );
+            } else {
+                text!(
+                    w / 2.,
+                    181,
+                    12,
+                    500,
+                    0.72,
+                    if m.track.is_empty() {
+                        "Нет воспроизведения"
+                    } else if m.playing {
+                        "Воспроизводится"
+                    } else {
+                        "Пауза"
+                    }
                 );
             }
         }

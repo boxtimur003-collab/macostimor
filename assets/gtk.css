@@ -30,6 +30,10 @@ tooltip {border-radius:9px;}
 .thunar toolbar {padding:5px;}
 #locations button {padding:7px 10px; border:none; background:none; box-shadow:none; border-radius:7px;}
 #locations button:hover {background:alpha(@timor_accent,.14);}
+#locations #place-active,#locations #place-active:hover {background:@timor_accent;color:white;}
+#locations #place-active #place-icon {color:white;}
+#locations #place, #locations #place-active {padding:3px 8px;min-height:22px;}
+#locations entry {margin-bottom:6px;}
 #section {font: bold 12px Inter; opacity:.6; padding:7px;}
 #quick {background:alpha(@theme_bg_color,.96);border-radius:19px;border:1px solid alpha(@theme_fg_color,.12);}
 #quick button {background:alpha(@theme_fg_color,.055);padding:10px;border:none;box-shadow:none;border-radius:12px;}

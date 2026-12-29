@@ -1,6 +1,8 @@
 //! Native GTK 3 window, static actions, no resident helper or key logger.
 mod card;
 mod coast;
+mod devices;
+mod file_ops;
 mod files;
 mod layout;
 mod orbit;

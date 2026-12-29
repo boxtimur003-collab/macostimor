@@ -50,6 +50,17 @@
 #ink0,#ink1,#ink2,#ink3,#ink4 {min-width:19px; min-height:19px; border-radius:12px;padding:0; border:1px solid alpha(black,0.09);box-shadow:none;}
 #ink0 {background:#176def;} #ink1 {background:#536171;} #ink2 {background:#087d76;} #ink3 {background:#7652cc;} #ink4 {background:#c84b38;}
 #locations button {font:13px Inter;min-height:22px;padding:3px 4px;box-shadow:none;}
+#place-icon {color:@timor_accent;}
+#place-title {font:13px Inter;}
+#file-footer {background:@theme_bg_color; font:12px Inter; padding:7px; color:alpha(@theme_fg_color,.68);border-top:1px solid alpha(@theme_fg_color,.08);border-radius:0 0 15px 0;}
+#path-row {background:@theme_bg_color; padding:3px 14px 9px;}
+#path-label {font:500 13px Inter; opacity:.87;}
+#locations entry {font:13px Inter; border-radius:17px; min-height:27px; padding:0 10px; background:alpha(@theme_fg_color,.06);border:1px solid transparent;box-shadow:none;}
+#locations entry:focus {border-color:@timor_accent;}
+#file-sheet entry {font:14px Inter; border:1px solid alpha(@theme_fg_color,.15);border-radius:9px;padding:4px 10px;}
+#file-sheet entry:focus {border-color:@timor_accent;}
+#file-sheet textview text {font:13px monospace; background:@theme_bg_color;}
+#tag1 {color:#dc3d32;} #tag2 {color:#2176df;} #tag3 {color:#21815f;} #tag4 {color:#9858d7;}
 #locations button:hover {background:alpha(@theme_fg_color,.085);}
 #locations {border-radius:0 0 0 14px;}
 #system-window treeview {font:13px Inter; -GtkTreeView-vertical-separator:4;}

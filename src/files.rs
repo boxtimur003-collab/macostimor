@@ -1,4 +1,6 @@
-//! Read-first file browser. Use GIO for default handlers and Thunar for mutations.
+//! Native file browser with per-tab search, sheet dialogs and non-replacing operations.
+mod dialogs;
+mod find;
 use super::*;
 use std::{
     collections::HashMap,
@@ -7,9 +9,20 @@ use std::{
 };
 #[cfg_attr(target_os = "linux", link(name = "gtk-3"))]
 extern "C" {
+    fn gtk_scrolled_window_set_policy(w: Widget, x: i32, y: i32);
     fn gtk_init_check(a: Widget, b: Widget) -> i32;
     fn gtk_window_new(t: i32) -> Widget;
-    fn gtk_button_new_with_label(t: Str) -> Widget;
+    fn gtk_stack_add_named(stack: Widget, child: Widget, name: Str);
+    fn gtk_stack_set_visible_child(stack: Widget, child: Widget);
+    fn gtk_widget_destroy(w: Widget);
+    fn gtk_widget_get_mapped(w: Widget) -> i32;
+    fn gtk_tree_view_set_enable_search(w: Widget, yes: i32);
+    fn gtk_icon_view_set_selection_mode(w: Widget, mode: i32);
+    fn gtk_label_set_ellipsize(w: Widget, mode: i32);
+    fn gtk_widget_has_focus(w: Widget) -> i32;
+    fn gtk_label_set_text(w: Widget, t: Str);
+    fn gtk_editable_copy_clipboard(w: Widget);
+    fn gtk_editable_paste_clipboard(w: Widget);
     fn gtk_button_new_from_icon_name(t: Str, size: i32) -> Widget;
     fn gtk_notebook_new() -> Widget;
     fn gtk_notebook_append_page(n: Widget, c: Widget, label: Widget) -> i32;
@@ -65,7 +78,43 @@ extern "C" {
 extern "C" {
     fn gdk_pixbuf_get_type() -> usize;
 }
+struct TabNav {
+    places: Vec<(Widget, Option<PathBuf>)>,
+    entry: Widget,
+    entries: Widget,
+    title: Widget,
+    current: std::cell::Cell<Option<usize>>,
+    caption: std::cell::RefCell<String>,
+}
+impl TabNav {
+    unsafe fn show(&self) {
+        gtk_stack_set_visible_child(self.entries, self.entry);
+        gtk_label_set_text(self.title, s(&self.caption.borrow()).as_ptr());
+        for (i, (b, _)) in self.places.iter().enumerate() {
+            gtk_widget_set_name(
+                *b,
+                s(if self.current.get() == Some(i) {
+                    "place-active"
+                } else {
+                    "place"
+                })
+                .as_ptr(),
+            )
+        }
+    }
+}
+unsafe extern "C" fn mapped(_: Widget, p: Widget) {
+    (*p.cast::<TabNav>()).show()
+}
+unsafe extern "C" fn dispose_nav(p: Widget, _: Widget) {
+    drop(std::rc::Rc::from_raw(p.cast::<TabNav>()))
+}
 struct Tab {
+    nav: std::rc::Rc<TabNav>,
+    entry: Widget,
+    location: Widget,
+    status: Widget,
+    filter: Widget,
     scroll: Widget,
     view: Widget,
     tree: Widget,
@@ -103,31 +152,12 @@ fn labels() -> HashMap<PathBuf, usize> {
         })
         .collect()
 }
-fn annotate(path: &Path) {
-    let Some(name) = path.to_str() else { return };
-    if name.chars().any(|c| c.is_control()) {
-        return;
-    }
-    let mut cmd = Command::new("zenity");
-    cmd.args([
-        "--list",
-        "--title=Метка файла",
-        "--column=Цвет",
-        "--column=Метка",
-        "--hide-column=1",
-        "--print-column=1",
-    ]);
-    for (i, (text, _)) in TAGS.iter().enumerate() {
-        cmd.arg(i.to_string()).arg(text);
-    }
-    let Ok(o) = cmd.output() else { return };
-    if !o.status.success() {
-        return;
-    }
-    let Ok(n) = String::from_utf8_lossy(&o.stdout).trim().parse::<usize>() else {
-        return;
-    };
-    if n >= TAGS.len() {
+fn annotate(path: &Path, n: usize) {
+    if path
+        .to_str()
+        .is_none_or(|name| name.chars().any(|c| c.is_control()))
+        || n >= TAGS.len()
+    {
         return;
     }
     let mut db = labels();
@@ -136,7 +166,15 @@ fn annotate(path: &Path) {
     } else {
         db.insert(path.to_owned(), n);
     }
+    persist_labels(db);
+}
+fn persist_labels(db: HashMap<PathBuf, usize>) {
     let file = labels_file();
+    if let Some(parent) = file.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
     let tmp = file.with_extension(format!("tmp-{}", std::process::id()));
     if let Ok(mut f) = fs::OpenOptions::new()
         .create_new(true)
@@ -153,6 +191,40 @@ fn annotate(path: &Path) {
             let _ = fs::rename(tmp, file);
         }
     }
+}
+fn retarget(old: &Path, new: &Path, db: &mut HashMap<PathBuf, usize>) {
+    let moved = db
+        .iter()
+        .filter_map(|(path, &v)| {
+            Some((
+                path.clone(),
+                if path == old {
+                    new.to_owned()
+                } else {
+                    new.join(path.strip_prefix(old).ok()?)
+                },
+                v,
+            ))
+        })
+        .collect::<Vec<_>>();
+    for (before, after, v) in moved {
+        db.remove(&before);
+        db.insert(after, v);
+    }
+}
+#[test]
+fn nested_labels() {
+    let a = Path::new("one");
+    let b = Path::new("two");
+    let mut tags = HashMap::from([
+        (a.to_owned(), 1),
+        (a.join("notes"), 3),
+        (PathBuf::from("other"), 4),
+    ]);
+    retarget(a, b, &mut tags);
+    assert_eq!(tags.get(b), Some(&1));
+    assert_eq!(tags.get(&b.join("notes")), Some(&3));
+    assert_eq!(tags.len(), 3);
 }
 fn markup(name: &str, tag: Option<usize>) -> String {
     let escaped = name
@@ -269,9 +341,13 @@ impl Tab {
         if ptr.is_null() {
             return None;
         }
-        let i = *gtk_tree_path_get_indices(ptr);
+        let i = if find::selected(self, ptr) {
+            find::index(self.filter, ptr)
+        } else {
+            None
+        };
         gtk_tree_path_free(ptr);
-        self.paths.get(i as usize).cloned()
+        i.and_then(|i| self.paths.get(i)).cloned()
     }
     unsafe fn load(&mut self, n: Widget) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
@@ -306,6 +382,7 @@ impl Tab {
                     .to_lowercase(),
             )
         });
+        gtk_entry_set_text(self.entry, s("").as_ptr());
         self.paths = items;
         gtk_list_store_clear(self.model);
         let mut cache = HashMap::new();
@@ -316,6 +393,9 @@ impl Tab {
             == "dark";
         for (index, p) in self.paths.iter().enumerate() {
             let symbol = icon(p);
+            let key = s(&normalized(
+                &p.file_name().unwrap_or_default().to_string_lossy(),
+            ));
             let pix = *cache.entry(symbol).or_insert_with(|| {
                 gtk_icon_theme_load_icon(
                     gtk_icon_theme_get_default(),
@@ -386,6 +466,8 @@ impl Tab {
                 small,
                 6i32,
                 bg,
+                7i32,
+                key.as_ptr(),
                 -1i32,
             );
         }
@@ -410,6 +492,19 @@ impl Tab {
             self.paths.len(),
             if overflow { "+" } else { "" }
         );
+        *self.nav.caption.borrow_mut() = name.chars().take(32).collect();
+        self.nav.current.set(if self.favorites {
+            Some(1)
+        } else {
+            self.nav
+                .places
+                .iter()
+                .position(|(_, p)| p.as_ref() == Some(&self.dir))
+        });
+        if gtk_widget_get_mapped(self.scroll) != 0 {
+            self.nav.show()
+        }
+        find::path(self, overflow);
         gtk_notebook_set_tab_label_text(n, self.scroll, s(&caption).as_ptr());
         gtk_widget_set_tooltip_text(self.view, s(&self.dir.to_string_lossy()).as_ptr());
         gtk_widget_grab_focus(if self.list { self.tree } else { self.view });
@@ -433,22 +528,31 @@ impl Tab {
     }
 }
 struct Browser {
+    places: Vec<(Widget, Option<PathBuf>)>,
+    title: Widget,
+    entries: Widget,
+    win: Widget,
+    clipboard: Option<PathBuf>,
+    notice: Widget,
     book: Widget,
     tabs: Vec<Tab>,
 }
 unsafe fn tab(b: *mut Browser, folder: PathBuf) {
     let n = (*b).book;
     let model = gtk_list_store_new(
-        7,
+        8,
         64usize,
         gdk_pixbuf_get_type(),
         64usize,
         64usize,
         64usize,
         gdk_pixbuf_get_type(),
+        64usize,
         64usize,
     );
-    let tree = gtk_tree_view_new_with_model(model);
+    let (path_row, entry, location, status, filter) = find::make(model, b);
+    let tree = gtk_tree_view_new_with_model(filter);
+    gtk_tree_view_set_enable_search(tree, 0);
     for (col, name) in [(0, "Имя"), (2, "Дата изменения"), (3, "Размер"), (4, "Тип")]
     {
         let c = gtk_tree_view_column_new();
@@ -484,8 +588,10 @@ unsafe fn tab(b: *mut Browser, folder: PathBuf) {
         None,
         0,
     );
-    let view = gtk_icon_view_new_with_model(model);
+    let view = gtk_icon_view_new_with_model(filter);
+    g_object_unref(filter);
     g_object_unref(model);
+    gtk_icon_view_set_selection_mode(view, 1);
     gtk_icon_view_set_markup_column(view, 0);
     gtk_icon_view_set_pixbuf_column(view, 1);
     gtk_icon_view_set_item_width(view, 114);
@@ -496,7 +602,27 @@ unsafe fn tab(b: *mut Browser, folder: PathBuf) {
     gtk_container_add(table, tree);
     gtk_stack_add_titled(stack, table, s("list").as_ptr(), s("Список").as_ptr());
     gtk_stack_add_titled(stack, grid, s("grid").as_ptr(), s("Значки").as_ptr());
-    let scroll = stack;
+    let scroll = gtk_box_new(1, 0);
+    add(scroll, path_row, false);
+    add(scroll, stack, true);
+    let nav = std::rc::Rc::new(TabNav {
+        places: (*b).places.clone(),
+        entries: (*b).entries,
+        entry,
+        title: (*b).title,
+        current: std::cell::Cell::new(None),
+        caption: std::cell::RefCell::new(String::new()),
+    });
+    gtk_stack_add_named(nav.entries, entry, s(&format!("entry-{entry:p}")).as_ptr());
+    gtk_widget_show_all(entry);
+    g_signal_connect_data(
+        scroll,
+        s("map").as_ptr(),
+        mapped,
+        std::rc::Rc::into_raw(nav.clone()).cast_mut().cast(),
+        Some(dispose_nav),
+        0,
+    );
     let idx = gtk_notebook_append_page(n, scroll, gtk_label_new(s("Файлы").as_ptr()));
     gtk_widget_show_all(scroll);
     gtk_notebook_set_current_page(n, idx);
@@ -513,6 +639,11 @@ unsafe fn tab(b: *mut Browser, folder: PathBuf) {
         0,
     );
     let mut t = Tab {
+        nav,
+        entry,
+        location,
+        status,
+        filter,
         scroll,
         view,
         tree,
@@ -535,9 +666,11 @@ unsafe extern "C" fn row_activated(view: Widget, tree: Widget, _: Widget, data: 
 }
 unsafe extern "C" fn activated(view: Widget, tree: Widget, data: Widget) {
     let b = &mut *data.cast::<Browser>();
-    let i = *gtk_tree_path_get_indices(tree) as usize;
     if let Some(t) = b.tabs.iter_mut().find(|t| t.view == view || t.tree == view) {
-        if let Some(p) = t.paths.get(i).cloned() {
+        if let Some(p) = find::index(t.filter, tree)
+            .and_then(|i| t.paths.get(i))
+            .cloned()
+        {
             t.go(b.book, p);
         }
     }
@@ -555,10 +688,129 @@ unsafe extern "C" fn action(_: Widget, data: Widget) {
         return;
     }
     let count = b.tabs.len();
+    let win = b.win;
     let Some(t) = b.tabs.get_mut(i as usize) else {
         return;
     };
+    if gtk_widget_has_focus(t.entry) != 0 {
+        match a.action {
+            "copy" => return gtk_editable_copy_clipboard(t.entry),
+            "paste" => return gtk_editable_paste_clipboard(t.entry),
+            "preview" => return,
+            _ => {}
+        }
+    }
     match a.action {
+        "folder" => {
+            if t.favorites {
+                dialogs::error(win, "Сначала откройте нужную папку.");
+                return;
+            }
+            if let Some(path) = dialogs::ask(win, "Новая папка", "Новая папка", &t.dir, "Создать")
+            {
+                match fs::create_dir(&path) {
+                    Ok(()) => t.load(n),
+                    Err(e) => dialogs::error(win, file_ops::explain(&e)),
+                }
+            }
+        }
+        "rename" => {
+            let Some(old) = t.selected() else {
+                dialogs::error(win, "Выберите файл или папку.");
+                return;
+            };
+            let Some(name) = old.file_name().and_then(|v| v.to_str()) else {
+                return;
+            };
+            let Some(dir) = old.parent() else { return };
+            if let Some(path) = dialogs::ask(win, "Переименовать", name, dir, "Переименовать")
+            {
+                if let Err(e) = file_ops::rename(&old, &path) {
+                    dialogs::error(win, file_ops::explain(&e));
+                    return;
+                }
+                let mut db = labels();
+                retarget(&old, &path, &mut db);
+                persist_labels(db);
+                if b.clipboard.as_ref() == Some(&old) {
+                    b.clipboard = Some(path.clone());
+                }
+                for tab in &mut b.tabs {
+                    if let Ok(rel) = tab.dir.strip_prefix(&old) {
+                        tab.dir = path.join(rel);
+                    }
+                    for item in tab.back.iter_mut().chain(tab.forward.iter_mut()) {
+                        if let Ok(rel) = item.strip_prefix(&old) {
+                            *item = path.join(rel)
+                        }
+                    }
+                    if tab.dir == dir || tab.dir.starts_with(&path) || tab.favorites {
+                        tab.load(n)
+                    }
+                }
+            }
+        }
+        "copy" | "duplicate" | "paste" => {
+            let src = if a.action == "paste" {
+                b.clipboard.clone()
+            } else {
+                t.selected()
+            };
+            let Some(src) = src else {
+                dialogs::error(
+                    win,
+                    if a.action == "paste" {
+                        "Сначала скопируйте файл в этом окне."
+                    } else {
+                        "Выберите файл."
+                    },
+                );
+                return;
+            };
+            if !fs::symlink_metadata(&src).is_ok_and(|m| m.is_file()) {
+                dialogs::error(
+                    win,
+                    "Для копирования папок и ссылок откройте дополнительные операции через Ctrl+E.",
+                );
+                return;
+            }
+            if a.action == "copy" {
+                let name = src.file_name().unwrap_or_default().to_string_lossy();
+                gtk_label_set_text(
+                    b.notice,
+                    s(&format!(
+                        "Скопировано в этом окне  ·  {}     Вставить  Ctrl+V",
+                        name.chars().take(40).collect::<String>()
+                    ))
+                    .as_ptr(),
+                );
+                b.clipboard = Some(src);
+                return;
+            }
+            if t.favorites && a.action == "paste" {
+                dialogs::error(win, "Откройте папку для вставки.");
+                return;
+            }
+            let folder = if a.action == "duplicate" {
+                src.parent().unwrap_or(&t.dir)
+            } else {
+                &t.dir
+            };
+            let Some(name) = file_ops::suggest(folder, &src) else {
+                dialogs::error(win, "Не удалось подобрать имя копии.");
+                return;
+            };
+            if let Some(dest) = dialogs::ask(win, "Сохранить копию", &name, folder, "Скопировать")
+            {
+                match dialogs::copy(win, &src, &dest) {
+                    Ok(()) => {
+                        t.load(n);
+                        gtk_label_set_text(b.notice, s("Копия сохранена").as_ptr());
+                    }
+                    Err(e) => dialogs::error(win, file_ops::explain(&e)),
+                }
+            }
+        }
         "layout" => {
             t.list = !t.list;
             settings::gtk_stack_set_visible_child_name(
@@ -569,8 +821,10 @@ unsafe extern "C" fn action(_: Widget, data: Widget) {
         }
         "tag" => {
             if let Some(p) = t.selected() {
-                annotate(&p);
-                t.load(n);
+                if let Some(n_tag) = dialogs::tag(win, &p) {
+                    annotate(&p, n_tag);
+                    t.load(n)
+                }
             }
         }
         "favorites" => {
@@ -583,6 +837,7 @@ unsafe extern "C" fn action(_: Widget, data: Widget) {
         }
         "close" => {
             if count > 1 {
+                gtk_widget_destroy(t.entry);
                 b.tabs.remove(i as usize);
                 gtk_notebook_remove_page(n, i);
                 gtk_notebook_set_show_tabs(n, (b.tabs.len() > 1) as i32);
@@ -619,7 +874,7 @@ unsafe extern "C" fn action(_: Widget, data: Widget) {
                 if p.is_dir() {
                     t.go(n, p)
                 } else {
-                    open(&p, true)
+                    dialogs::preview(win, &p)
                 }
             }
         }
@@ -634,7 +889,7 @@ unsafe extern "C" fn action(_: Widget, data: Widget) {
             Some(p) => spawn("thunar", &["--select"], &p),
             None => spawn("thunar", &[], &t.dir),
         },
-        "search" => spawn("catfish", &["--path"], &t.dir),
+        "search" => gtk_widget_grab_focus(t.entry),
         _ => t.go(n, xdg(a.action)),
     }
 }
@@ -644,13 +899,27 @@ unsafe extern "C" fn quit(_: Widget, _: Widget) {
 unsafe extern "C" fn release(data: Widget, _: Widget) {
     drop(Box::from_raw(data.cast::<Action>()))
 }
+unsafe fn side_button(name: &str, icon: &str) -> Widget {
+    let b = gtk_button_new();
+    let row = gtk_box_new(0, 9);
+    gtk_container_add(b, row);
+    let pic = gtk_image_new_from_icon_name(s(icon).as_ptr(), 1);
+    gtk_widget_set_name(pic, s("place-icon").as_ptr());
+    add(row, pic, false);
+    label(row, name, "place-title");
+    b
+}
 pub unsafe fn run() {
     if gtk_init_check(null_mut(), null_mut()) == 0 {
         return;
     }
     load_css();
     let win = gtk_window_new(0);
-    gtk_window_set_default_size(win, 940, 590);
+    gtk_window_set_default_size(
+        win,
+        946,
+        (gdk_screen_get_height(gdk_screen_get_default()) - 154).clamp(466, 686),
+    );
     gtk_window_set_position(win, 1);
     gtk_window_set_title(win, s("Файлы").as_ptr());
     gtk_window_set_icon_name(win, s("timor-files").as_ptr());
@@ -659,11 +928,15 @@ pub unsafe fn run() {
     g_object_unref(accel);
     let row = gtk_box_new(0, 0);
     gtk_container_add(win, row);
-    let side = gtk_box_new(1, 4);
+    let side = gtk_box_new(1, 1);
     gtk_container_set_border_width(side, 12);
     gtk_widget_set_name(side, s("locations").as_ptr());
     gtk_widget_set_size_request(side, 178, -1);
-    add(row, side, false);
+    let list = gtk_scrolled_window_new(null_mut(), null_mut());
+    gtk_scrolled_window_set_policy(list, 2, 1);
+    gtk_container_add(list, side);
+    gtk_widget_set_size_request(list, 202, -1);
+    add(row, list, false);
     let column = gtk_box_new(1, 0);
     add(row, column, true);
     let titlebar = gtk_box_new(0, 0);
@@ -671,7 +944,27 @@ pub unsafe fn run() {
     let book = gtk_notebook_new();
     gtk_notebook_set_scrollable(book, 1);
     add(column, book, true);
-    let mut browser = Box::new(Browser { book, tabs: vec![] });
+    let notice = gtk_label_new(
+        s("Пробел   Просмотр       Ctrl+C / Ctrl+V   Копия       F2   Переименовать").as_ptr(),
+    );
+    gtk_widget_set_name(notice, s("file-footer").as_ptr());
+    add(column, notice, false);
+    let entries = gtk_stack_new();
+    add(side, entries, false);
+    let heading = gtk_label_new(s("Файлы").as_ptr());
+    gtk_label_set_ellipsize(heading, 3);
+    gtk_label_set_xalign(heading, 0.);
+    gtk_widget_set_name(heading, s("top-title").as_ptr());
+    let mut browser = Box::new(Browser {
+        title: heading,
+        places: vec![],
+        entries,
+        book,
+        win,
+        notice,
+        clipboard: None,
+        tabs: vec![],
+    });
     let ptr = &mut *browser as *mut Browser;
     let bind = |button: Widget, id: &'static str, key: u32, mods: u32| {
         let value = Box::into_raw(Box::new(Action {
@@ -702,11 +995,63 @@ pub unsafe fn run() {
         ("Музыка", "MUSIC"),
         ("Корзина", "trash"),
     ] {
-        let button = gtk_button_new_with_label(s(name).as_ptr());
+        let icon = match id {
+            "home" => "user-home-symbolic",
+            "favorites" => "starred-symbolic",
+            "DESKTOP" => "user-desktop-symbolic",
+            "DOCUMENTS" => "folder-documents-symbolic",
+            "DOWNLOAD" => "folder-download-symbolic",
+            "PICTURES" => "folder-pictures-symbolic",
+            "VIDEOS" => "folder-videos-symbolic",
+            "MUSIC" => "folder-music-symbolic",
+            _ => "user-trash-symbolic",
+        };
+        let button = side_button(name, icon);
+        let place = match id {
+            "home" => Some(home()),
+            "favorites" | "trash" => None,
+            _ => Some(xdg(id)),
+        };
+        browser.places.push((button, place));
         add(side, button, false);
         bind(button, id, 0, 0);
     }
     for (id, name, icon, key, mods) in [
+        (
+            "folder",
+            "Новая папка · Ctrl+Shift+N",
+            "folder-new-symbolic",
+            110,
+            5,
+        ),
+        (
+            "rename",
+            "Переименовать · F2",
+            "document-edit-symbolic",
+            0xffbf,
+            0,
+        ),
+        (
+            "copy",
+            "Копировать файл · Ctrl+C",
+            "edit-copy-symbolic",
+            99,
+            4,
+        ),
+        (
+            "paste",
+            "Вставить файл · Ctrl+V",
+            "edit-paste-symbolic",
+            118,
+            4,
+        ),
+        (
+            "duplicate",
+            "Дублировать файл · Ctrl+Shift+D",
+            "edit-copy-symbolic",
+            100,
+            5,
+        ),
         ("back", "Назад", "go-previous-symbolic", 0xff51, 8),
         ("next", "Вперёд", "go-next-symbolic", 0xff53, 8),
         ("up", "Выше", "go-up-symbolic", 0xff52, 8),
@@ -732,16 +1077,36 @@ pub unsafe fn run() {
             4,
         ),
     ] {
-        let button = gtk_button_new_from_icon_name(s(icon).as_ptr(), 1);
-        gtk_widget_set_tooltip_text(button, s(name).as_ptr());
         if id == "layout" {
-            let name = gtk_label_new(s("Файлы").as_ptr());
-            gtk_label_set_xalign(name, 0.0);
-            gtk_widget_set_name(name, s("top-title").as_ptr());
-            add(tools, name, true);
+            add(tools, heading, true);
         }
-        add(tools, button, false);
-        bind(button, id, key, mods);
+        if matches!(
+            id,
+            "folder" | "rename" | "copy" | "paste" | "duplicate" | "hidden" | "edit" | "tag"
+        ) {
+            let text = match id {
+                "folder" => "Новая папка",
+                "rename" => "Переименовать",
+                "copy" => "Копировать",
+                "paste" => "Вставить",
+                "duplicate" => "Дублировать",
+                "hidden" => "Скрытые файлы",
+                "edit" => "Другие операции",
+                _ => "Метка",
+            };
+            let item = side_button(text, icon);
+            if id == "folder" {
+                label(side, "Действия", "section");
+            }
+            add(side, item, false);
+            bind(item, id, key, mods);
+            gtk_widget_set_tooltip_text(item, s(name).as_ptr());
+        } else {
+            let button = gtk_button_new_from_icon_name(s(icon).as_ptr(), 1);
+            gtk_widget_set_tooltip_text(button, s(name).as_ptr());
+            add(tools, button, false);
+            bind(button, id, key, mods);
+        }
     }
     g_signal_connect_data(win, s("destroy").as_ptr(), quit, null_mut(), None, 0);
     let start = env::args_os()

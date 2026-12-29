@@ -32,7 +32,7 @@ case "$1" in
       status='Временный сеанс'
       if mountpoint -q /home; then status='Домашняя папка на отдельном томе'; fi
     fi
-    exec zenity --info --no-markup --title='Об этом компьютере' --width=405 --text="Timor OS  0.4   ·   Берег
+    exec zenity --info --no-markup --title='Об этом компьютере' --width=405 --text="Timor OS  0.5   ·   Берег
 $model
 $cpu
 $mem ГБ памяти   ·   $screen

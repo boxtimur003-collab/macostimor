@@ -6,7 +6,7 @@ const BOOL: Choices = &[("false", "Выкл."), ("true", "Вкл.")];
 struct Preference(usize, &'static str, &'static str, Choices);
 static ITEMS: &[Preference] = &[
     Preference(0, "wifi", "Wi-Fi", BOOL),
-    Preference(0, "connected", "Подключено", &[]),
+    Preference(0, "saved-wifi", "Сохранённая сеть", &[]),
     Preference(1, "bt", "Bluetooth", BOOL),
     Preference(2, "connected", "Активные подключения", &[]),
     Preference(3, "battery", "Заряд", &[]),
@@ -78,6 +78,7 @@ static ITEMS: &[Preference] = &[
         &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")],
     ),
     Preference(9, "focus", "Не беспокоить", BOOL),
+    Preference(10, "output", "Вывод звука", &[]),
     Preference(10, "volume", "Громкость", &[]),
     Preference(5, "brightness", "Яркость", &[]),
     Preference(10, "mute", "Выключить звук", BOOL),
@@ -116,6 +117,15 @@ extern "C" {
     fn gtk_widget_get_parent(w: Widget) -> Widget;
     fn gtk_label_set_text(w: Widget, t: Str);
     fn gtk_label_set_ellipsize(w: Widget, mode: i32);
+    fn gtk_combo_box_text_append(w: Widget, id: Str, value: Str);
+    fn gtk_combo_box_text_remove_all(w: Widget);
+    fn gtk_combo_box_get_active_id(w: Widget) -> Str;
+    fn gtk_widget_destroy(w: Widget);
+    fn gtk_container_foreach(
+        w: Widget,
+        callback: unsafe extern "C" fn(Widget, Widget),
+        data: Widget,
+    );
     fn gtk_combo_box_text_new() -> Widget;
     fn gtk_combo_box_text_append_text(w: Widget, t: Str);
     fn gtk_combo_box_get_active(w: Widget) -> i32;
@@ -127,6 +137,8 @@ extern "C" {
 #[cfg_attr(target_os = "linux", link(name = "gobject-2.0"))]
 extern "C" {
     fn g_object_ref(w: Widget) -> Widget;
+    fn g_object_get_data(w: Widget, k: Str) -> Widget;
+    fn g_object_set_data(w: Widget, k: Str, v: Widget);
 }
 #[cfg_attr(target_os = "linux", link(name = "glib-2.0"))]
 extern "C" {
@@ -139,6 +151,9 @@ struct Task {
     initial: bool,
 }
 fn query(key: &str, change: Option<&str>) -> Option<String> {
+    if devices::device(key) {
+        return devices::query(key, change);
+    }
     let mut cmd = Command::new("timeout");
     cmd.args([
         "4",
@@ -156,14 +171,23 @@ fn query(key: &str, change: Option<&str>) -> Option<String> {
             .replace('\0', "")
     })
 }
-unsafe fn request(w: Widget, i: usize, change: Option<&'static str>) {
+unsafe fn request(w: Widget, i: usize, change: Option<String>, initial: bool) {
+    if !g_object_get_data(w, s("timor-busy").as_ptr()).is_null() {
+        return;
+    }
+    g_object_set_data(w, s("timor-busy").as_ptr(), w);
     gtk_widget_set_sensitive(w, 0);
     let (tx, rx) = channel();
     let pref = &ITEMS[i];
     std::thread::spawn(move || {
-        let success = change.is_none() || query(pref.1, change).is_some();
+        let success = change.is_none() || query(pref.1, change.as_deref()).is_some();
         let value = query(pref.1, None).unwrap_or_default();
-        let failed = !success || change.is_some_and(|v| v != value);
+        let actual = if devices::device(pref.1) {
+            devices::selected(&value).unwrap_or("")
+        } else {
+            value.as_str()
+        };
+        let failed = !success || change.as_deref().is_some_and(|v| v != actual);
         if failed {
             let _ = Command::new("notify-send")
                 .args([
@@ -178,9 +202,26 @@ unsafe fn request(w: Widget, i: usize, change: Option<&'static str>) {
         rx,
         widget: g_object_ref(w),
         index: i,
-        initial: change.is_none(),
+        initial,
     });
     g_timeout_add(65, complete, Box::into_raw(t).cast());
+}
+unsafe extern "C" fn remove_child(child: Widget, _: Widget) {
+    gtk_widget_destroy(child)
+}
+unsafe extern "C" fn device_change(w: Widget, data: Widget) {
+    if gtk_widget_get_sensitive(w) == 0 {
+        return;
+    }
+    let id = gtk_combo_box_get_active_id(w);
+    if !id.is_null() {
+        request(
+            w,
+            data as usize,
+            Some(CStr::from_ptr(id).to_string_lossy().to_string()),
+            false,
+        )
+    }
 }
 unsafe extern "C" fn complete(p: Widget) -> i32 {
     let task = &*p.cast::<Task>();
@@ -192,6 +233,7 @@ unsafe extern "C" fn complete(p: Widget) -> i32 {
     let t = Box::from_raw(p.cast::<Task>());
     let w = t.widget;
     let i = t.index;
+    g_object_set_data(w, s("timor-busy").as_ptr(), null_mut());
     let spec = &ITEMS[i];
     let choices = spec.3;
     if !gtk_widget_get_parent(w).is_null() {
@@ -200,14 +242,59 @@ unsafe extern "C" fn complete(p: Widget) -> i32 {
             "Изменение не применено"
         } else if val.is_empty() {
             "Нет данных"
+        } else if devices::device(spec.1) {
+            spec.2
         } else if choices.is_empty() {
             &val
         } else {
             spec.2
         };
         gtk_widget_set_tooltip_text(w, s(tip).as_ptr());
-        if matches!(spec.1, "volume" | "brightness") {
+        if devices::device(spec.1) {
+            gtk_combo_box_text_remove_all(w);
+            let mut selected = 0;
+            let mut count = 0;
+            let empty = if val.is_empty() {
+                "Нет доступных устройств"
+            } else {
+                "Выбрать…"
+            };
+            gtk_combo_box_text_append_text(
+                w,
+                s(if spec.1 == "saved-wifi" && val.is_empty() {
+                    "Нет сохранённых сетей"
+                } else {
+                    empty
+                })
+                .as_ptr(),
+            );
+            for line in val.lines() {
+                let mut fields = line.splitn(3, '\t');
+                if let (Some(state), Some(id), Some(label)) =
+                    (fields.next(), fields.next(), fields.next())
+                {
+                    count += 1;
+                    gtk_combo_box_text_append(w, s(id).as_ptr(), s(label).as_ptr());
+                    if state == "1" {
+                        selected = count
+                    }
+                }
+            }
+            gtk_combo_box_set_active(w, selected);
             if t.initial {
+                g_signal_connect_data(
+                    w,
+                    s("changed").as_ptr(),
+                    device_change,
+                    i as Widget,
+                    None,
+                    0,
+                );
+            }
+            gtk_widget_set_sensitive(w, (count > 0) as i32);
+        } else if matches!(spec.1, "volume" | "brightness") {
+            gtk_container_foreach(w, remove_child, null_mut());
+            {
                 if let Ok(level) = val.parse::<f64>() {
                     quick::scale(w, spec.2, spec.1 == "brightness", level.min(100.));
                     gtk_widget_show_all(w)
@@ -257,7 +344,8 @@ unsafe extern "C" fn switch(w: Widget, on: i32, data: Widget) -> i32 {
         request(
             w,
             data as usize,
-            Some(if on == 0 { "false" } else { "true" }),
+            Some(if on == 0 { "false" } else { "true" }.to_owned()),
+            false,
         )
     }
     0
@@ -268,7 +356,7 @@ unsafe extern "C" fn combo(w: Widget, data: Widget) {
     }
     let i = data as usize;
     if let Some(&(v, _)) = ITEMS[i].3.get(gtk_combo_box_get_active(w) as usize) {
-        request(w, i, Some(v))
+        request(w, i, Some(v.to_owned()), false)
     }
 }
 pub unsafe fn create(page: Widget, n: usize) -> Vec<(usize, Widget)> {
@@ -287,7 +375,9 @@ pub unsafe fn create(page: Widget, n: usize) -> Vec<(usize, Widget)> {
         if !slider {
             label(line, pref.2, "title");
         }
-        let w = if slider {
+        let w = if devices::device(pref.1) {
+            gtk_combo_box_text_new()
+        } else if slider {
             gtk_box_new(1, 0)
         } else if pref.3.is_empty() {
             let value = gtk_label_new(s("…").as_ptr());
@@ -320,38 +410,14 @@ pub unsafe fn advanced(page: Widget, group: Widget) {
 }
 pub unsafe fn visit(rows: &[(usize, Widget)], first: bool) {
     for &(i, w) in rows {
-        if !first && matches!(ITEMS[i].1, "volume" | "brightness") {
-            continue;
-        }
-        if first || gtk_widget_get_sensitive(w) != 0 || ITEMS[i].3 == BOOL {
-            request_visit(w, i, first)
-        }
+        request(w, i, None, first)
     }
-}
-unsafe fn request_visit(w: Widget, i: usize, first: bool) {
-    // Re-reading a page must not connect a second handler.
-    if first {
-        request(w, i, None);
-        return;
-    }
-    let (rx_send, rx) = channel();
-    gtk_widget_set_sensitive(w, 0);
-    std::thread::spawn(move || {
-        let _ = rx_send.send((query(ITEMS[i].1, None).unwrap_or_default(), false));
-    });
-    let t = Box::new(Task {
-        rx,
-        widget: g_object_ref(w),
-        index: i,
-        initial: false,
-    });
-    g_timeout_add(65, complete, Box::into_raw(t).cast());
 }
 #[test]
 fn preference_ids() {
     let b = include_str!("../bin/timor-setting");
     for pref in ITEMS {
-        assert!(b.contains(pref.1));
+        assert!(b.contains(pref.1) || devices::device(pref.1));
         assert!(pref.0 < 17);
         assert!(pref
             .3

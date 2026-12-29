@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Галерея виджетов · Интерактивный макет</title>
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Файлы и виджеты · Интерактивный макет</title>
 <style>
 *{box-sizing:border-box}body{margin:0;--accent:#176def;--bg:#fafafa;--fg:#202023;--surface:rgba(70,65,56,.042);--line:#0000000e;--trans:.89;--glass:rgba(249,249,249,var(--trans));font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--fg);user-select:none;overflow:hidden}body.dark{color-scheme:dark;--bg:#252525;--fg:#f5f5f5;--glass:rgba(42,42,44,var(--trans));--surface:#ffffff0b;--line:#ffffff10}button,input{color:inherit;font:inherit;outline-offset:3px;accent-color:var(--accent)}button{border:0;background:none;cursor:pointer;padding:0;text-align:left;border-radius:7px}button:hover{background:var(--surface)}:disabled{opacity:.35;cursor:default}#desktop{position:fixed;inset:0;background:#988c83 center/cover no-repeat;z-index:-1}
 header,footer,.row,.top,.lights,nav button,.flex,.user{display:flex;align-items:center}header{height:30px;padding:0 20px;gap:21px;color:white;font-size:13px;text-shadow:0 1px 5px #0008;background:#18181927;backdrop-filter:blur(19px)}header button{color:inherit;text-shadow:inherit}header img{filter:grayscale(1) brightness(0) invert(1);width:18px}header b{font-weight:600}.push{margin-right:auto}.battery{width:24px;height:12px;border:1px solid #fffc;border-radius:3px;padding:1px;position:relative}.battery:before,.battery:after{content:"";display:block;width:85%;height:100%;background:white;border-radius:1px}.battery:after{position:absolute;right:-4px;top:3px;width:2px;height:4px}
@@ -20,19 +20,43 @@ footer{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);padding:
 .wbar .push{font-size:14px}.collection .pill{margin-top:7px}.collection b{font-size:14px;font-weight:500}
 .group.opts{padding:10px 12px}.opts .wbar:last-child{margin:0}.hint{margin:5px 0 10px;opacity:.7}
 @media(max-width:740px){.collection{display:block}.collection .group{margin-bottom:6px;flex-wrap:wrap}.wbar{flex-wrap:wrap}.collection img{height:67px}#board img{max-width:45vw}.collection .music img{max-width:100%}}
+main.fileapp{width:min(946px,97vw);height:min(686px,calc(100dvh - 130px))}
+.fileapp aside{width:205px}.fileapp article{padding:0 12px 40px}.fileapp .top{padding-left:12px}
+.fileapp .top h1, .fileapp nav button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fileapp nav h2{color:var(--fg);opacity:.58;font-size:12px;padding:0 8px;margin:12px 0 6px}
+.fileapp nav h2:first-child{margin-top:4px}
+.fileapp nav button.on svg{stroke:white}
+.fileapp nav button{height:28px}.fileapp .search{margin-bottom:7px}
+.crumb{padding:6px 10px 12px;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.crumb span{float:right;opacity:.5}
+.list td{padding:7px 9px;white-space:nowrap;max-width:245px;overflow:hidden;text-overflow:ellipsis}
+.list td img{width:19px;height:15px;object-fit:cover;vertical-align:-3px;margin-right:8px;border-radius:3px}
+.list tr[data-row]{cursor:pointer}.list tr[data-row]:hover{background:#8882}
+.list tr.selected,.list tr.selected:hover{color:white;background:var(--accent)}
+.doc{width:14px;height:17px;border-radius:3px;background:repeating-linear-gradient(#fff 0px 3px,#c3c6c9 3px 4px);border:1px solid #bbb;display:inline-block;margin:0 10px 0 3px;vertical-align:-4px}
+.mark{display:inline-block;border-radius:50%;width:9px;height:9px;margin:0 6px 0 12px;box-shadow:0 0 0 1px #fff8}
+.status{position:absolute;bottom:0;left:205px;right:0;font-size:12px;color:var(--fg);background:var(--bg);border-top:1px solid var(--line);padding:9px;text-align:center}
+.empty{margin:100px auto;text-align:center;opacity:.6}
+#sheet{background:var(--bg);border:1px solid var(--line);padding:22px;border-radius:16px;box-shadow:0 20px 60px #0004;color:var(--fg);min-width:min(370px,93vw);max-width:96vw}
+#sheet::backdrop{background:#0b0d1b40}
+#sheet input{display:block;width:100%;margin:16px 0 8px;padding:9px;border-radius:9px;border:1px solid var(--accent);outline:none}
+#sheet .buttons{display:flex;gap:8px;justify-content:end;margin-top:24px}
+#sheet img{display:block;width:min(680px,80vw);border-radius:8px;margin:15px auto}
+#sheet pre{padding:20px;white-space:pre-wrap;user-select:text}
+@media(max-width:740px){.fileapp aside{width:38%}.status{display:none}.fileapp nav button{font-size:11px}.fileapp nav button svg{flex-shrink:0}.list td{max-width:40vw}}
 </style>
 <div id="desktop"></div>
 <header><button id="sys" title="Системные настройки">☰</button><b id="active">Системные настройки</b><span>Файл</span><span>Правка</span><span>Вид</span><span>Окно</span><span>Справка</span><div class="push"></div><button data-page="16" title="Виджеты"><svg width="16" height="16" viewBox="0 0 16 16" stroke="white" fill="none" stroke-width="1.5"><rect x="1" y="1" width="14" height="6" rx="2"/><rect x="1" y="10" width="5.5" height="5" rx="1"/><rect x="9.5" y="10" width="5.5" height="5" rx="1"/></svg></button><div class="battery"></div><svg width="20" height="16" viewBox="0 0 20 16"><path d="M1 5Q10 -2 19 5M4 8Q10 3 16 8M7 11Q10 8 13 11M10 14h.1" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/></svg><button id="searchbar" title="Поиск"></button><time></time></header>
 <div id="board"></div><main><aside><div class="lights"><button title="Закрыть">×</button><button title="Свернуть">−</button><button title="Развернуть">+</button></div><label class="search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6.5" cy="6.5" r="5"/><path d="M10 10l5 5"/></svg><input type="search" placeholder="Поиск"></label><nav></nav></aside>
 <section><div class="top"><button id="back" title="Назад"></button><button id="forward" title="Вперёд"></button><h1></h1></div><article></article></section></main>
 <footer></footer><input id="photo" type="file" accept="image/png,image/jpeg,image/webp" hidden><div id="note" role="status" hidden></div>
-<script>
+<dialog id="sheet"></dialog><script>
 const [icons,walls,sections]=/*IMAGES*/;
 
 const $=q=>document.querySelector(q), win=$("main"), article=$("article"), query=$("input"), nav=$("nav"), body=document.body, note=$("#note");
 const names={silk:"Шёлк",day:"Берег",night:"Берег после заката",prism:"Призма",own:"Свой фон"},palette=["#176def","#536171","#087d76","#7652cc","#c84b38"];
 const dock={files:"Файлы",grid:"Приложения",notes:"Заметки",calendar:"Календарь",photos:"Фотографии",video:"Видеоплеер",store:"Программы",settings:"Системные настройки",trash:"Корзина"};
-let wall="silk",mode="light",tone=0,density=89,trail=[16],at=0,timer;
+let wall="silk",mode="light",tone=0,density=89,trail=[17],at=0,timer;
 const namesW=["Память","Фокус","Музыка","Часы","Аккумулятор","Процессор","Дата"],added=new Set([0,1,2,3]);
 let ws=1,style=0,visible=true,layout={};
 const wsrc=i=>icons["card"+i+"-"+(style===2||style===0&&body.classList.contains("dark")?"dark":"light")];
@@ -63,6 +87,63 @@ for(let id of ["back","forward"])$("#"+id).innerHTML='<svg width="16" height="16
 $("#searchbar").innerHTML=$(".search svg").outerHTML;
 function info(msg){clearTimeout(timer);note.textContent=msg;note.hidden=false;timer=setTimeout(()=>note.hidden=true,3200)}
 function go(p){if(trail[at]!=p){trail.splice(++at);trail.push(p)}query.value="";draw()}
+let folderId=0,picked=7,copyId=null,fpath=[],nextId=11;
+const tags=["Без метки","Важное","Работа","Личное","Потом"],inks=["","#e74a42","#2275db","#279672","#915bd4"];
+const tree=["Домой","Рабочий стол","Документы","Загрузки","Изображения","Видео","Музыка","Планы на неделю.txt","Берег.png","Сочетания клавиш.txt","Шёлк.png"].map((name,id)=>({name,id,parent:id?0:-1,folder:id<7,tag:id===7?2:id===10?3:0}));
+tree[7].text="Планы на неделю\n\nПонедельник    Разобрать фотографии\nСреда                 Подготовить презентацию\nПятница             Сделать копию документов";
+tree[8].art="day";tree[9].text="Ctrl + F     Найти в папке\nF2               Переименовать\nПробел      Быстрый просмотр\nCtrl + D     Цветная метка";tree[10].art="silk";
+const sheet=$("#sheet"),esc=t=>String(t).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+function groupName(id){return id===-2?"С метками":tree[id].name}
+const toolsF=[["mkdir","Новая папка","M2 5h5l2 2h9v10H2zM10 9v6m-3-3h6"],["rename","Переименовать","M4 13L14 3l3 3L7 16l-4 1zM12 5l3 3"],["copy","Копировать","M7 6h10v11H7zM4 14H3V3h10v1"],["paste","Вставить","M6 4H4v13h12V4h-2M7 3h6v4H7zM7 10h6m-6 3h4"],["dup","Дублировать","M7 6h10v11H7zM4 14H3V3h10v1M12 9v5m-2.5-2.5h5"],["tag","Метка","M3 3h7l8 8-7 7-8-8zM7 6v1"],["view","Быстрый просмотр","M1 10Q10 -2 19 10Q10 22 1 10M13 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"]];
+function glyph(d){return '<svg width="17" height="17" stroke="var(--accent)" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.6" fill="none" viewBox="0 0 20 20"><path d="'+d+'"/></svg>'}
+function openFolder(id){if(id!==folderId)fpath.push(folderId);folderId=id;picked=null;query.value="";draw()}
+function listing(){
+ let q=query.value.toLowerCase().trim().split(/\s+/);
+ return tree.filter(t=>(folderId===-2?t.tag:t.parent===folderId)&&q.every(w=>t.name.toLowerCase().includes(w))).sort((a,b)=>b.folder-a.folder||a.name.localeCompare(b.name,"ru"))
+}
+function filesPage(){
+ $("#back").disabled=!at&&!fpath.length;
+ $("h1").textContent=groupName(folderId);
+ nav.innerHTML='<h2>Места</h2>'+[0,-2,1,2,3,4,5,6].map(id=>'<button data-dir="'+id+'" class="'+(folderId===id?'on':'')+'">'+glyph(id===0?'M2 9l8-7 8 7M4 8v9h12V8M8 17v-6h4v6':id===-2?'M3 3h7l8 8-7 7-8-8zM7 6v1':'M2 5h5l2 2h9v10H2z')+esc(groupName(id))+'</button>').join("")+'<h2>Действия</h2>'+toolsF.map(([action,name,d])=>'<button data-op="'+action+'">'+glyph(d)+name+'</button>').join("");
+ let path=[],id=folderId;
+ while(id>=0){path.unshift(esc(tree[id].name));id=tree[id].parent}
+ const files=listing();
+ if(!files.some(t=>t.id===picked))picked=null;
+ article.innerHTML='<div class="crumb">'+(path.join("　›　")||"С метками")+'<span>'+files.length+'</span></div><table class="list"><tr><th>Имя</th><th>Дата изменения</th><th>Размер</th><th>Тип</th></tr>'+files.map(t=>'<tr data-row="'+t.id+'" class="'+(picked===t.id?"selected":"")+'"><td>'+(t.folder?'<i class="folder"></i>':t.art?'<img src="'+walls[t.art]+'">':'<i class="doc"></i>')+esc(t.name)+(t.tag?'<i class="mark" style="background:'+inks[t.tag]+'"></i>':'')+'</td><td>Сегодня, '+(t.folder?'10:14':'11:26')+'</td><td>'+(t.folder?'—':t.art?'2,4 МБ':'1 КБ')+'</td><td>'+(t.folder?'Папка':t.art?'PNG':'TXT')+'</td></tr>').join("")+'</table>'+(!files.length?'<div class="empty">'+(query.value?"Ничего не найдено":"Папка пуста")+'</div>':'')+'<div class="status">Пробел　 Просмотр　　　 Ctrl+C / Ctrl+V　 Копия　　　 F2　 Переименовать</div>';
+}
+function operate(action){
+ const t=tree[action==="paste"?copyId:picked];
+ if(action!=="mkdir"&&!t)return info(action==="paste"?"Сначала скопируйте файл":"Выберите строку в списке");
+ if(action==="view"&&t.folder)return openFolder(t.id);
+ if(["copy","dup","paste"].includes(action)&&t.folder)return info("Выберите отдельный файл");
+ if(action==="copy"){copyId=t.id;return info("Скопировано в этом окне · "+t.name)}
+ if(action==="view"){
+ sheet.innerHTML='<h1>'+esc(t.name)+'</h1>'+(t.art?'<img src="'+walls[t.art]+'">':'<pre>'+esc(t.text)+'</pre>')+'<form method="dialog"><button class="pill on">Готово</button></form>';
+ }else if(action==="tag"){
+ sheet.innerHTML='<h1>Цветная метка</h1><p>'+esc(t.name)+'</p><form method="dialog">'+tags.map((name,i)=>'<button data-tag="'+i+'" class="pill">'+(i?'<i class="mark" style="background:'+inks[i]+'"></i> ':'')+name+'</button>').join("")+'</form>';
+ }else{
+ let parent=action==="dup"||action==="rename"?t.parent:folderId;
+ if(parent<0)return info("Откройте папку для сохранения");
+ let occupied=n=>tree.some(item=>item.parent===parent&&item.name===n&&!(action==="rename"&&item===t));
+ const name=action==="mkdir"?"Новая папка":t.name;
+ let suggestion=name,i=1;
+ while(occupied(suggestion))suggestion=name.replace(/(\.[^.]+)?$/,x=>" — копия"+(i++===1?"":" "+(i-1))+x);
+ const title=action==="mkdir"?"Новая папка":action==="rename"?"Переименовать":"Сохранить копию";
+ sheet.innerHTML='<h1>'+title+'</h1><form><input id="filename" maxlength="160" required><small>В папке　'+esc(groupName(parent))+'</small><div class="buttons"><button type="button" class="pill" data-cancel="1">Отмена</button><button class="pill on">'+(action==="mkdir"?"Создать":action==="rename"?title:"Скопировать")+'</button></div></form>';
+ let field=$("#filename");field.value=suggestion;
+ field.oninput=()=>field.setCustomValidity("");
+ sheet.querySelector("form").onsubmit=e=>{
+ e.preventDefault();let n=field.value;
+ if(!n.trim()||n==="."||n===".."||/[\\\/]/.test(n)||occupied(n)){field.setCustomValidity(occupied(n)?"Имя уже занято":"Укажите корректное имя");field.reportValidity();return}
+ if(action==="rename")t.name=n;
+ else{picked=nextId++;tree.push({...action==="mkdir"?{folder:true}:t,id:picked,parent,name:n,tag:0})}
+ sheet.close();query.value="";draw()
+ };
+ }
+ sheet.showModal();$("#filename")?.select();
+}
+article.ondblclick=e=>{let row=e.target.closest("[data-row]");if(row){picked=+row.dataset.row;operate("view")}};
+
 function draw(){
  let p=trail[at],files=p==17;
  win.hidden=false;
@@ -71,16 +152,12 @@ function draw(){
  body.style.setProperty("--accent",palette[tone]);
  body.classList.toggle("dark",mode=="dark"||mode=="auto"&&(new Date().getHours()<7||new Date().getHours()>=19));
  redraw();
+ win.classList.toggle("fileapp",files);query.placeholder=files?"Поиск в папке":"Поиск";
  $("#active").textContent=files?"Файлы":"Системные настройки";
  $("h1").textContent=files?"Домой":sections[p][0];
  $("footer").innerHTML=Object.entries(dock).map(([k,v])=>'<button title="'+v+'" data-app="'+k+'" class="'+(k===(files?"files":"settings")?"open":"")+'"><img alt="'+v+'" src="'+icons[k]+'"></button>').join("");
  let q=query.value.trim().toLowerCase();
- let folders=["Документы","Загрузки","Изображения","Музыка","Рабочий стол","Видео"];
- if(files){
-  nav.innerHTML='<h2>Места</h2>'+["Домой",...folders,"С метками","Корзина"].map((n,i)=>'<button data-msg="Здесь показан пример домашней папки. В Linux открываются ваши файлы." class="'+(i?"":"on")+'"><i class="folder"></i>'+n+'</button>').join("");
-  article.innerHTML='<table class="list"><tr><th>Имя</th><th>Дата изменения</th><th>Размер</th><th>Тип</th></tr>'+folders.filter(v=>v.toLowerCase().includes(q)).map(v=>'<tr><td><i class="folder"></i>'+v+'</td><td>Сегодня, 10:14</td><td>—</td><td>Папка</td></tr>').join("")+'</table>';
-  return
- }
+ if(files){filesPage();return}
  nav.innerHTML='<div class="user"><div class="avatar"></div><div><b>timor</b><small>Локальная учётная запись</small></div></div>'+[0,1,2,3,4,5,6,7,8,16,9,10,11,12,13,14,15].map(i=>'<button data-page="'+i+'" class="'+(i==p?"on ":"")+([0,4,9,13].includes(i)?"gap":"")+'"><img src="'+icons["nav"+i]+'">'+sections[i][0]+'</button>').join("");
  if(q){
   $("h1").textContent="Поиск";
@@ -94,8 +171,21 @@ function draw(){
  article.scrollTop=0
 }
 document.addEventListener("click",e=>{
+ const row=e.target.closest("[data-row]");
+ if(row){
+  picked=+row.dataset.row;
+  document.querySelectorAll("tr[data-row]").forEach(r=>r.classList.toggle("selected",r===row));return
+ }
  let b=e.target.closest("button");if(!b)return;
  let v=b.dataset,p=trail[at];
+ if(sheet.contains(b)){
+  if(v.cancel)sheet.close();
+  if(v.tag){tree[picked].tag=+v.tag;filesPage()}
+  return
+ }
+ if(v.dir)return openFolder(+v.dir);
+ if(v.op)return operate(v.op);
+ if(p===17&&fpath.length&&b.id==="back"){folderId=fpath.pop();picked=null;query.value="";return draw()}
  if(v.card||v.size||v.style||v.layout){
   const top=article.scrollTop;
   if(v.card){const id=+v.card;if(added.has(id))added.delete(id);else{added.add(id);visible=true}}
@@ -135,9 +225,21 @@ document.addEventListener("click",e=>{
  draw()
 });
 $("#photo").onchange=e=>{let f=e.target.files[0];if(!f)return;if(walls.own)URL.revokeObjectURL(walls.own);walls.own=URL.createObjectURL(f);wall="own";draw()};
-query.oninput=draw;query.onkeydown=e=>{if(e.key==="Enter"&&query.value)article.querySelector("button")?.click()};
+query.oninput=draw;query.onkeydown=e=>{if(e.key==="Enter"&&query.value){
+ if(trail[at]===17){const first=listing()[0];if(first){picked=first.id;operate("view")}}
+ else article.querySelector("button")?.click()
+}};
 article.oninput=e=>{if(e.target.id==="density"){density=e.target.value;body.style.setProperty("--trans",density/100)}};
-document.onkeydown=e=>{if(e.key==="Escape"){if(query.value){query.value="";draw()}else win.hidden=!win.hidden}};
+document.onkeydown=e=>{
+ if(sheet.open)return;
+ if(!win.hidden&&trail[at]===17){
+ if(e.ctrlKey&&e.code==="KeyF"){e.preventDefault();return query.focus()}
+ if(e.target!==query){
+ const a=e.ctrlKey?(e.shiftKey?{KeyN:"mkdir",KeyD:"dup"}:{KeyD:"tag",KeyC:"copy",KeyV:"paste"}):{F2:"rename",Space:"view",Enter:"view"};
+ if(a[e.code]){e.preventDefault();return operate(a[e.code])}
+ }
+ }
+ if(e.key==="Escape"){if(query.value){query.value="";draw()}else win.hidden=!win.hidden}};
 $(".top").onpointerdown=e=>{if(e.target.closest("button")||win.classList.contains("full"))return;let bar=$(".top"),r=win.getBoundingClientRect();bar.setPointerCapture(e.pointerId);bar.onpointermove=m=>{win.style.left=Math.max(r.width/2,Math.min(innerWidth-r.width/2,r.left+r.width/2+m.clientX-e.clientX))+"px";win.style.top=Math.max(30+r.height/2,Math.min(innerHeight-r.height/2,r.top+r.height/2+m.clientY-e.clientY))+"px"};bar.onlostpointercapture=()=>bar.onpointermove=null};
 draw();
 </script></html>

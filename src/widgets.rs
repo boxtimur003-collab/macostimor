@@ -272,7 +272,48 @@ struct Runtime {
     drag: Option<(usize, i32, i32, i32, i32)>,
 }
 thread_local! {static APP:RefCell<Runtime>=RefCell::new(Runtime::default());}
-static PLAYER: Mutex<Option<(String, String, bool)>> = Mutex::new(None);
+struct Track {
+    title: String,
+    artist: String,
+    playing: bool,
+    elapsed: u64,
+    duration: u64,
+}
+fn parse_track(input: &str) -> Track {
+    let mut lines = input.lines();
+    let playing = lines.next() == Some("Playing");
+    let seconds =
+        |n: Option<&str>| n.and_then(|s| s.parse::<u64>().ok()).unwrap_or_default() / 1_000_000;
+    let duration = seconds(lines.next());
+    let elapsed = seconds(lines.next()).min(duration);
+    let artist = lines
+        .next()
+        .filter(|v| !v.is_empty())
+        .unwrap_or("Системный плеер")
+        .to_string();
+    let title = lines.next().unwrap_or_default().to_string();
+    Track {
+        title,
+        artist,
+        playing,
+        elapsed,
+        duration,
+    }
+}
+fn seek(x: f64, width: f64, duration: u64) -> u64 {
+    (((x - 24.) / (width - 48.)).clamp(0., 1.) * duration as f64).round() as u64
+}
+#[test]
+fn media_metadata() {
+    let t = parse_track("Playing\n200000000\n77000000\nГруппа\nПесня");
+    assert!(t.playing);
+    assert_eq!((t.elapsed, t.duration), (77, 200));
+    assert_eq!(parse_track("Paused\n0\n900\n\nРадио").duration, 0);
+    assert_eq!(parse_track("").title, "");
+    assert_eq!(seek(208., 416., 200), 100);
+    assert_eq!(seek(600., 416., 200), 200);
+}
+static PLAYER: Mutex<Option<Track>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
 fn music() {
     if BUSY.swap(true, Ordering::Relaxed) {
@@ -285,19 +326,15 @@ fn music() {
                 "playerctl",
                 "metadata",
                 "--format",
-                "{{status}}\n{{artist}}\n{{title}}",
+                "{{status}}\n{{mpris:length}}\n{{position}}\n{{artist}}\n{{title}}",
             ])
             .output()
             .ok()
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default();
-        let mut lines = text.lines();
-        let playing = lines.next() == Some("Playing");
-        let artist = lines.next().unwrap_or("Системный плеер").to_owned();
-        let title = lines.next().unwrap_or_default().to_owned();
         if let Ok(mut p) = PLAYER.lock() {
-            *p = Some((title, artist, playing))
+            *p = Some(parse_track(&text));
         }
         BUSY.store(false, Ordering::Relaxed)
     });
@@ -372,7 +409,13 @@ unsafe fn click(a: &mut Runtime, i: usize, x: f64, y: f64) {
         }
         2 => {
             let d = x - (200. * (2. + 12. / side) + 125.) / 2.;
-            if y >= 81. && y <= 136. && d.abs() <= 78. && !a.reading.track.is_empty() {
+            let width = 200. * (2. + 12. / side);
+            if (142.0..=170.).contains(&y) && a.reading.duration > 0 {
+                let target = seek(x, width, a.reading.duration);
+                launch("playerctl", &["position", &target.to_string()]);
+                a.reading.elapsed = target;
+                paint(a, 2);
+            } else if y >= 81. && y <= 136. && d.abs() <= 78. && !a.reading.track.is_empty() {
                 launch(
                     "playerctl",
                     &[if d < -26. {
@@ -560,15 +603,22 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
             }
             a.sample = ts + 5;
         }
-        if let Ok(mut p) = PLAYER.lock() {
-            if let Some((title, artist, on)) = p.take() {
-                track_changed = a.reading.track != title
-                    || a.reading.artist != artist
-                    || a.reading.playing != on;
-                a.reading.track = title;
-                a.reading.artist = artist;
-                a.reading.playing = on
-            }
+        let latest = PLAYER.lock().ok().and_then(|mut data| data.take());
+        if let Some(track) = latest {
+            let old = &a.reading;
+            track_changed = old.track != track.title
+                || old.artist != track.artist
+                || old.playing != track.playing
+                || old.elapsed != track.elapsed
+                || old.duration != track.duration;
+            a.reading.track = track.title;
+            a.reading.artist = track.artist;
+            a.reading.playing = track.playing;
+            a.reading.duration = track.duration;
+            a.reading.elapsed = track.elapsed;
+        } else if a.reading.playing && a.reading.elapsed < a.reading.duration {
+            a.reading.elapsed += 1;
+            track_changed = true;
         }
         if a.layout.pos[3].is_some() || a.layout.pos[6].is_some() {
             update_clock(&mut a.reading);
@@ -614,6 +664,8 @@ pub unsafe fn run() {
         let mut a = c.borrow_mut();
         a.focus.set(25);
         a.reading.track.clear();
+        a.reading.elapsed = 0;
+        a.reading.duration = 0;
         a.reading.artist = "Системный плеер".into();
         a.reading.cpu = None
     });

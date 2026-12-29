@@ -20,6 +20,7 @@ extern "C" {
         flags: u32,
     );
     fn gtk_scale_new_with_range(orient: i32, min: f64, max: f64, step: f64) -> Widget;
+    fn gtk_scale_set_digits(w: Widget, n: i32);
     fn gtk_scale_set_draw_value(w: Widget, show: i32);
     fn gtk_range_get_value(w: Widget) -> f64;
     fn gtk_range_set_value(w: Widget, val: f64);
@@ -87,7 +88,8 @@ pub(super) unsafe fn scale(col: Widget, name: &str, light: bool, level: f64) {
     add(col, row, false);
     label(row, name, "value");
     let w = gtk_scale_new_with_range(0, if light { 5. } else { 0. }, 100., 1.);
-    gtk_scale_set_draw_value(w, 0);
+    gtk_scale_set_digits(w, 0);
+    gtk_scale_set_draw_value(w, 1);
     gtk_range_set_value(w, level);
     let v = Box::new(Slider {
         light,
@@ -102,6 +104,7 @@ pub(super) unsafe fn scale(col: Widget, name: &str, light: bool, level: f64) {
         Some(release),
         0,
     );
+    gtk_widget_set_size_request(w, 150, -1);
     add(row, w, true);
 }
 unsafe extern "C" fn close(_: Widget, _: Widget) {
