@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8
+# No network or third party software is added from this hook.
+for tool in thunar xfce4-screensaver-command rofi xcape xfconf-query xrandr \
+    dbus-run-session timor-session timor-lock timor-center timor-apps timor-look mousepad nm-applet Xorg \
+    timor-setting timor-preview timor-effects timor-action xfce4-notes powerprofilesctl picom qalc \
+    gio wmctrl playerctl brightnessctl pactl mpv catfish xfce4-clipman flatpak blueman-sendto deja-dup; do
+    command -v "$tool" >/dev/null || { echo "Missing command $tool"; exit 1; }
+done
+timor-center --check
+test -f /usr/share/xsessions/xfce.desktop
+test -f /usr/share/themes/Orchis-Dark/gtk-3.0/gtk.css
+test -f /usr/share/plank/themes/Timor-Light/dock.theme
+test -f /usr/share/plank/themes/Timor-Dark/dock.theme
+test -f /usr/share/themes/Orchis-Light/gtk-3.0/gtk.css
+for bg in silk day night prism; do
+    for prefix in '' small- thumb-; do test -s "/usr/share/backgrounds/timor/$prefix$bg.png"; done
+done
+for i in {0..16}; do test -s "/usr/share/timor/nav$i.svg"; done
+for plugin in power-manager-plugin pulseaudio xkb appmenu notification-plugin; do
+    test -f "/usr/share/xfce4/panel/plugins/$plugin.desktop"
+done
+# Use the actual .desktop IDs shipped by the installed version.
+cd /usr/share/applications
+for pair in 'org.xfce.mousepad mousepad' 'org.xfce.ristretto ristretto' 'firefox-esr firefox-esr' 'atril atril' 'engrampa engrampa'; do
+    read -r expected cmd <<< "$pair"
+    if [[ ! -f $expected.desktop ]]; then
+        actual=$(grep -lE "^Exec=(/usr/bin/)?$cmd([[:space:]]|$)" ./*.desktop | sort | sed -n '1p')
+        [[ -n "$actual" ]] || { echo "No launcher for $cmd"; exit 1; }
+        actual=$(basename "$actual")
+        sed -i "s|$expected.desktop|$actual|g" /etc/skel/.config/mimeapps.list /etc/skel/.config/plank/dock1/launchers/*.dockitem
+    fi
+done
+for item in /etc/skel/.config/plank/dock1/launchers/*.dockitem; do
+    ref=$(sed -n 's|^Launcher=file://||p' "$item")
+    test -s "$ref" || { echo "Missing dock target $ref"; exit 1; }
+done
+while IFS='=' read -r mime id; do
+    [[ "$mime" == */* ]] || continue
+    test -f "${id%;}" || { echo "Missing MIME target $id"; exit 1; }
+done </etc/skel/.config/mimeapps.list
+update-desktop-database /usr/share/applications
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor
+printf '%s\n' 'ru_RU.UTF-8 UTF-8' 'en_US.UTF-8 UTF-8' >/etc/locale.gen
+locale-gen
+update-locale LANG=ru_RU.UTF-8
+systemctl enable lightdm.service NetworkManager.service
+systemctl set-default graphical.target
+rsvg-convert /usr/share/plymouth/themes/timor/line.svg -o /usr/share/plymouth/themes/timor/line.png
+plymouth-set-default-theme timor
+update-initramfs -u -k all
+printf '%s\n' 'Timor OS Live 0.4' >/etc/timor-release

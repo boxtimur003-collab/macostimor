@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+if ! grep -qw 'boot=live' /proc/cmdline; then
+    exec xfce4-screensaver-command --lock
+fi
+if [[ "${1:-}" = --password ]]; then
+    printf '%s\n' 'Пароль Live-сеанса по умолчанию — live. Смените его для блокировки.' 'Не используйте пароль от личных аккаунтов.'
+    passwd || { read -rp 'Пароль не изменён. Нажмите Enter для выхода.' ignored; exit 1; }
+    touch "$XDG_RUNTIME_DIR/timor-password-set"
+fi
+if [[ ! -e "$XDG_RUNTIME_DIR/timor-password-set" ]]; then
+    zenity --question --title='Блокировка экрана' --text='Сначала задайте пароль на этот сеанс. Текущий пароль при первом запуске — live. После перезагрузки изменения исчезнут.' --ok-label='Задать пароль' --cancel-label='Отмена' || exit 0
+    exec xfce4-terminal --disable-server --title='Пароль сеанса' -x timor-lock --password
+fi
+xfce4-screensaver-command --lock || zenity --error --text='Не удалось включить блокировку. Сеанс остаётся открытым.'

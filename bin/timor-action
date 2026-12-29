@@ -1,0 +1,51 @@
+#!/bin/bash
+set -eu
+case "$1" in
+  focus)
+    key=/do-not-disturb
+    val=true
+    if [[ $(xfconf-query -c xfce4-notifyd -p "$key" 2>/dev/null || true) == true ]]; then val=false; fi
+    xfconf-query -c xfce4-notifyd -p "$key" -n -t bool -s "$val"
+    ;;
+  wifi)
+    if [[ $(LC_ALL=C nmcli radio wifi) == enabled ]]; then nmcli radio wifi off; else nmcli radio wifi on; fi;;
+  bluetooth)
+    if bluetoothctl show | grep -q 'Powered: yes'; then bluetoothctl power off; else bluetoothctl power on; fi;;
+  night)
+    if [[ -f $XDG_RUNTIME_DIR/timor-warm ]]; then
+        redshift -x && rm -f -- "$XDG_RUNTIME_DIR/timor-warm"
+    else redshift -P -O 3800 && touch "$XDG_RUNTIME_DIR/timor-warm"; fi;;
+  clipboard)
+    if ! pgrep -u "$UID" -x xfce4-clipman >/dev/null; then
+       zenity --question --title='История буфера' --text='Включить Clipman? В историю могут попасть пароли и личные данные. Настройки доступны через значок на панели.' || exit 0
+       xfce4-clipman &
+       sleep 1
+    fi
+    exec xfce4-clipman-history;;
+  about)
+    model=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo 'ПК')
+    cpu=$(awk -F ': ' '/model name/{print $2;exit}' /proc/cpuinfo)
+    mem=$(awk '/MemTotal/{printf "%.1f", $2/1048576}' /proc/meminfo)
+    screen=$(xrandr --current | awk '/\*/{print $1;exit}')
+    status='Установленная система'
+    if grep -qw 'boot=live' /proc/cmdline; then
+      status='Временный сеанс'
+      if mountpoint -q /home; then status='Домашняя папка на отдельном томе'; fi
+    fi
+    exec zenity --info --no-markup --title='Об этом компьютере' --width=405 --text="Timor OS  0.4   ·   Берег
+$model
+$cpu
+$mem ГБ памяти   ·   $screen
+$(lspci | grep -m1 -E 'VGA|3D controller' | cut -d: -f3-)
+Linux $(uname -r)
+
+$status
+$(powerprofilesctl get 2>/dev/null || true)";;
+  energy|balanced|performance)
+    mode=$1
+    [[ $mode == energy ]] && mode=power-saver
+    powerprofilesctl set "$mode" || { zenity --info --text='Этот режим недоступен. Проверьте питание и возможности оборудования.'; exit 1; }
+    if [[ $mode == power-saver ]]; then timor-effects quiet
+    else timor-effects normal;fi;;
+  *) exit 2;;
+esac

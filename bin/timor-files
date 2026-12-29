@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+if [[ ${1:-} == --select ]]; then exec thunar --select "$2"; fi
+if [[ ${1:-} == file:///* ]]; then
+    path=$(python3 -c 'from urllib.parse import unquote, urlsplit
+import sys
+print(unquote(urlsplit(sys.argv[1]).path))' "$1")
+    exec timor-center --files "$path"
+fi
+if [[ ${1:-} == *://* ]]; then exec thunar "$1";fi
+exec timor-center --files "$@"

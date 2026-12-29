@@ -1,0 +1,9 @@
+Window.SetBackgroundTopColor(0.06, 0.075, 0.10);
+Window.SetBackgroundBottomColor(0.06, 0.075, 0.10);
+line = Sprite(Image("line.png"));
+line.SetX(Window.GetWidth()/2-65);
+line.SetY(Window.GetHeight()/2);
+fun progress(time, fraction) {
+  line.SetImage(Image("line.png").Scale(1+129*fraction, 3));
+}
+Plymouth.SetBootProgressFunction(progress);

@@ -1,0 +1,7 @@
+[Plymouth Theme]
+Name=Timor
+Description=Timor OS
+ModuleName=script
+[script]
+ImageDir=/usr/share/plymouth/themes/timor
+ScriptFile=/usr/share/plymouth/themes/timor/timor.script

@@ -1,0 +1,26 @@
+#!/bin/bash
+set -eu
+cfg="$HOME/.config/timor"
+mkdir -p "$cfg"
+mode=${1:-choose}
+if [[ $mode == choose ]]; then
+ idx=$(printf '%s\n' 'Стандартные тени' 'Стекло и размытие' 'Минимум движения' | rofi -dmenu -no-custom -format i -p 'Эффекты' -theme /usr/share/timor/search.rasi) || exit 0
+ case $idx in 0) mode=normal;; 1) mode=glass;; 2) mode=quiet;; *) exit 0;; esac
+fi
+[[ $mode =~ ^(quiet|normal|glass)$ ]] || exit 2
+if systemctl --user is-active --quiet timor-glass.service; then systemctl --user stop timor-glass.service; fi
+xfconf-query -c xfwm4 -p /general/use_compositing -s true
+anim=true
+if [[ $mode == quiet ]]; then anim=false;fi
+xfconf-query -c xsettings -p /Gtk/EnableAnimations -s "$anim"
+gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ zoom-enabled "$anim"
+if [[ $mode == glass ]]; then
+    xfconf-query -c xfwm4 -p /general/use_compositing -s false
+    sleep .4
+    if ! systemctl --user start timor-glass.service || ! sleep 1 || ! systemctl --user is-active --quiet timor-glass.service; then
+        xfconf-query -c xfwm4 -p /general/use_compositing -s true
+        notify-send 'Timor' 'Размытие недоступно. Включены обычные тени.'
+        mode=normal
+    fi
+fi
+printf '%s\n' "$mode" >"$cfg/effects"

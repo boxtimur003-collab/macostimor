@@ -1,0 +1,59 @@
+* {
+    font: "Inter 12";
+    background-color: transparent;
+    text-color: #f9f9ff;
+    accent: #548bff;
+    dim: #bcc4de;
+}
+window {
+    fullscreen: true;
+    transparency: "screenshot";
+    background-color: #101328ee;
+    padding: 5% 7% 3% 7%;
+}
+mainbox { children: [ inputbar, listview, message ]; spacing: 26px; }
+inputbar {
+    children: [ prompt, entry ];
+    padding: 13px 22px;
+    margin: 0 25%;
+    border: 1px;
+    border-color: #ffffff33;
+    border-radius: 17px;
+    background-color: #ffffff16;
+    spacing: 16px;
+}
+prompt { text-color: @dim; }
+entry { placeholder: "Поиск приложений"; placeholder-color: @dim; }
+listview {
+    columns: 6;
+    lines: 4;
+    fixed-columns: true;
+    fixed-height: true;
+    flow: horizontal;
+    cycle: true;
+    spacing: 8px;
+    scrollbar: true;
+}
+scrollbar { handle-width: 4px; handle-color: #ffffff55; }
+element {
+    orientation: vertical;
+    children: [ element-icon, element-text ];
+    padding: 11px 3px;
+    spacing: 8px;
+    border-radius: 19px;
+}
+element selected { background-color: #ffffff25; }
+element-icon { size: 7.2vh; horizontal-align: 0.5; }
+element-text { horizontal-align: 0.5; vertical-align: 0.5; font: "Inter 11"; }
+message { padding: 6px; }
+textbox { horizontal-align: 0.5; font: "Inter 10"; text-color: @dim; }
+@media (max-width: 1100) {
+    listview { columns: 4; lines: 4; }
+    inputbar { margin: 0 12%; }
+}
+@media (max-height: 740) {
+    listview { lines: 3; }
+    element-icon { size: 46px; }
+    window { padding: 3% 4%; }
+    mainbox { spacing: 14px; }
+}

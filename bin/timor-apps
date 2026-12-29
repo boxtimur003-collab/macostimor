@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+exec rofi -show drun -modes drun -kb-row-select 'Control+Shift+F12' -kb-cancel 'Escape,Control+space' -show-icons -icon-theme Papirus \
+    -drun-display-format '{name}' -display-drun '' -matching fuzzy  \
+    -theme /usr/share/timor/launcher.rasi -mesg 'Enter  открыть     •     Стрелки  выбор     •     Esc  вернуться'
+

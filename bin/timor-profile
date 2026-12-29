@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+id=$(printf '%s\n' 'Экономия заряда' 'Сбалансированный' 'Производительность' 'Запомнить открытые программы при выходе' 'Начинать с чистого стола' 'Программы при входе' 'Сведения об устройстве' | rofi -dmenu -no-custom -format i -theme /usr/share/timor/search.rasi -p 'Профиль') || exit 0
+case $id in
+ 0) exec timor-action energy;;
+ 1) exec timor-action balanced;;
+ 2) exec timor-action performance;;
+ 3) xfconf-query -c xfce4-session -p /general/SaveOnExit -s true
+    notify-send 'Сеанс' 'Для сохранения после перезагрузки нужна постоянная домашняя папка. Поддержка зависит от приложения.';;
+ 4) xfconf-query -c xfce4-session -p /general/SaveOnExit -s false;;
+ 5) exec xfce4-session-settings;;
+ 6) exec timor-action about;;
+esac

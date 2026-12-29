@@ -1,0 +1,15 @@
+* { font: "Inter 11"; background-color: transparent; text-color: #21262d; }
+window { width: 650px; location: north; anchor: north; y-offset: 16%; background-color: #f7f8fbfa; border-radius: 20px; border: 1px; border-color: #ffffffcc; padding: 12px; }
+mainbox { children: [ inputbar, listview, message ]; spacing: 9px; }
+inputbar { children: [ prompt, entry ]; spacing: 15px; padding: 10px 12px 15px; border: 0 0 1px; border-color: #00000017; }
+prompt { text-color: #66717e; font: "Inter Medium 15"; }
+entry { font: "Inter 15"; placeholder: "Программы, файлы и вычисления"; placeholder-color: #86919f; }
+listview { lines: 8; columns: 1; fixed-height: false; spacing: 1px; }
+element { padding: 7px 10px; spacing: 12px; border-radius: 9px; }
+element-icon { size: 26px; }
+element-text { vertical-align: 0.5; text-color: inherit; }
+element selected { background-color: #176def; text-color: white; }
+message { padding: 7px 12px; }
+textbox { font: "Inter 10"; text-color: #66717e; }
+@media (max-width: 720) { window { width: 93%; } }
+@media (max-height: 740) { window { y-offset: 8%; } listview { lines: 6; } }

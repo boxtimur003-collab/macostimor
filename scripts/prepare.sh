@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd /source
+for script in bin/* scripts/*.sh scripts/*.chroot; do bash -n "$script"; done
+mkdir -p /art
+target/release/timor-center --silk > /art/silk.ppm
+target/release/timor-center --prism > /art/prism.ppm
+target/release/timor-center --day > /art/day.ppm
+target/release/timor-center --night > /art/night.ppm
+python3 scripts/layout.py /overlay /art
+install -m 755 target/release/timor-center /overlay/usr/local/bin/timor-center
+# Verify both desktop entry points in a headless X11 session, before building the ISO.
+install -d /usr/share/backgrounds/timor /usr/share/timor
+install -m 644 /overlay/usr/share/timor/*.svg /usr/share/timor/
+install -m 644 /overlay/usr/share/backgrounds/timor/small-*.png /overlay/usr/share/backgrounds/timor/thumb-*.png /usr/share/backgrounds/timor/
+install -D -m 644 assets/center.css /usr/share/timor/center.css
+install -D -m 644 assets/search.rasi /usr/share/timor/search.rasi
+install -D -m 644 assets/launcher.rasi /usr/share/timor/launcher.rasi
+export XDG_RUNTIME_DIR=/tmp/timor-gui
+useradd -m -s /bin/bash timor-test
+install -d -o timor-test -m 700 "$XDG_RUNTIME_DIR"
+install -D -m 644 assets/timor-grid.svg /usr/share/icons/hicolor/scalable/apps/timor-grid.svg
+install -D -m 644 /overlay/usr/share/applications/timor-center.desktop /usr/share/applications/timor-center.desktop
+install -d -o timor-test /home/timor-test/.config/gtk-3.0
+install -m 644 /overlay/etc/skel/.config/gtk-3.0/*.css /home/timor-test/.config/gtk-3.0/
+cp -a /overlay/usr/share/icons/hicolor/scalable/apps/. /usr/share/icons/hicolor/scalable/apps/
+runuser -u timor-test -- env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" xvfb-run -a -s '-screen 0 1440x900x24' timeout 140s dbus-run-session -- bash scripts/check-gui.sh

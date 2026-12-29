@@ -1,0 +1,59 @@
+#desktop-widget, #desktop-widget decoration, #desktop-widget image {background:transparent;box-shadow:none;border:0;padding:0;margin:0;}
+#setting-row {min-height:32px;padding:8px 13px;}
+#setting-row + #setting-row {border-top:1px solid alpha(@theme_fg_color,.075);}
+#setting-row combobox button {font:13px Inter;min-height:25px;border:1px solid alpha(@theme_fg_color,.07);padding:1px 9px;border-radius:8px;box-shadow:none;background:alpha(@theme_fg_color,.045);}
+#setting-row combobox button:hover {background:alpha(@theme_fg_color,.11);}
+#setting-row switch {min-width:40px;min-height:22px;border-radius:30px;background:alpha(@theme_fg_color,.22);border:0;margin:5px 0;}
+#setting-row switch:checked {background:@timor_accent;}
+#setting-row switch slider {min-width:18px;min-height:18px;margin:2px;background:white;border-radius:50%;border:0;box-shadow:0 1px 3px alpha(black,.2);}
+#page expander > title {padding:8px 4px;font:500 13px Inter;}
+#controls-window {background:transparent;box-shadow:none;}
+#pill, #pill-on {font:500 12px Inter; padding:4px 11px;min-height:20px; border-radius:16px;box-shadow:none;border:0;}
+#pill {background:alpha(@theme_fg_color,.065);}
+#pill:hover {background:alpha(@theme_fg_color,.13);}
+#pill-on {background:@timor_accent;color:white;}
+#pill-on:hover {background:shade(@timor_accent,1.12);}
+#system-window, #system-window > box, #windowbar {background:transparent; color:@theme_fg_color; box-shadow:none; border:none; padding:0; margin:0;}
+#system-window decoration {border-radius:16px;box-shadow:0 12px 35px alpha(black,0.22),0 0 0 1px alpha(black,0.1);}
+#sidebar, #lamps, #locations {background:alpha(@theme_bg_color,.9);border:none;box-shadow:none;border-right:1px solid alpha(@theme_fg_color,.06);}
+#lamps {border-radius:15px 0 0 0;min-height:39px;padding:0 10px;}
+#lamps .titlebutton {min-width:13px; min-height:13px; padding:0;margin:0 1px;border-radius:20px;box-shadow:none;border:0;}
+#lamps .titlebutton.close {background:#ff6058;} #lamps .titlebutton.minimize {background:#ffbd35;} #lamps .titlebutton.maximize {background:#2ac742;}
+#lamps .titlebutton image {opacity:0;-gtk-icon-transform:scale(.7);} #lamps:hover .titlebutton image {opacity:.67;color:#281b1a;}
+#bar-right {border-radius:0 15px 0 0;background:@theme_bg_color;padding:5px 13px;}
+#bar-right button {border-radius:18px;border:0;box-shadow:none; min-width:26px; min-height:26px; padding:2px; background:alpha(@theme_fg_color,.045);}
+#bar-right button:hover {background:alpha(@theme_fg_color,.09);}
+#top-title {font:600 15px Inter; margin-left:6px;}
+#sidebar {border-radius:0 0 0 15px;padding:0 8px 8px;}
+#sidebar entry {font:13px Inter;min-height:28px; padding:0 9px;margin:2px 3px;border-radius:18px;background:alpha(@theme_fg_color,.065);border:1px solid alpha(@theme_fg_color,.06);box-shadow:none;}
+#sidebar entry:focus {border:1px solid alpha(@timor_accent,.7);}
+#sidebar viewport,#sidebar scrolledwindow,#sidebar #menu {background:transparent;border:none;}
+#account {margin:4px 8px;}
+#system-window #nav-title {font:13px Inter;}
+#choice,#selected {border:none;background:none;border-radius:7px;box-shadow:none;min-height:24px;padding:2px 8px;}
+#choice:hover {background:alpha(@theme_fg_color,.07);}
+#selected {background:@timor_accent;color:white;}
+#system-window #page,#system-window stack, #system-window > box > scrolledwindow {background:@theme_bg_color;border-radius:0 0 15px 0;}
+#system-window stack, #system-window scrolledwindow viewport {border:none;}
+#group {border-radius:11px;background:alpha(@theme_fg_color,.042);border:1px solid alpha(@theme_fg_color,.035);}
+#tile,#result {padding:8px 11px; border-radius:8px; border:none; background:none;box-shadow:none;min-height:25px;}
+#group #tile + #tile {border-top:1px solid alpha(@theme_fg_color,.07);}
+#result:hover,#tile:hover {background:alpha(@theme_fg_color,.065);}
+#tile:active {background:alpha(@timor_accent,.18);}
+#title {font:500 14px Inter;}
+#arrow {font:17px Inter;opacity:.5;}
+#description {font:13px Inter; opacity:.65;}
+#tiny {font:12px Inter;opacity:.77;}
+#section {padding:11px 1px 2px; font:600 13px Inter;opacity:.95;}
+#swatch {padding:4px;border:1px solid transparent;box-shadow:none;background:none;border-radius:9px;font:12px Inter;}
+#swatch:hover,#swatch:focus {border-color:@timor_accent;background-color:alpha(@timor_accent,0.10);}
+#ink0,#ink1,#ink2,#ink3,#ink4 {min-width:19px; min-height:19px; border-radius:12px;padding:0; border:1px solid alpha(black,0.09);box-shadow:none;}
+#ink0 {background:#176def;} #ink1 {background:#536171;} #ink2 {background:#087d76;} #ink3 {background:#7652cc;} #ink4 {background:#c84b38;}
+#locations button {font:13px Inter;min-height:22px;padding:3px 4px;box-shadow:none;}
+#locations button:hover {background:alpha(@theme_fg_color,.085);}
+#locations {border-radius:0 0 0 14px;}
+#system-window treeview {font:13px Inter; -GtkTreeView-vertical-separator:4;}
+#system-window treeview header button {font:500 12px Inter; padding:2px 8px; min-height:24px; box-shadow:none;}
+#system-window treeview.view:selected {background:@timor_accent;color:white;}
+#system-window notebook {border:none;background:@theme_bg_color;}
+#system-window notebook tab {font:12px Inter;min-height:22px;padding:2px 10px;}

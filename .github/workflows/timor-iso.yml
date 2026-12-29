@@ -1,0 +1,115 @@
+name: Timor OS Live
+'on':
+  push:
+    branches: ['**']
+  workflow_dispatch:
+    inputs:
+      extras:
+        description: 'Дополнительные приложения (KDE Connect, Wine, EasyEffects, Timeshift, погода)'
+        type: boolean
+        default: false
+      installer:
+        description: 'Экспериментальный ISO с Calamares, без сборки FAT32'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: timor-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    if: github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    env:
+      INSTALLER: ${{ inputs.installer && 'true' || 'false' }}
+      EXTRAS: ${{ inputs.extras && 'true' || 'false' }}
+    steps:
+      - name: Checkout Timor OS sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate source tree
+        run: |
+          python3 scripts/verify.py
+          python3 -B scripts/test_usb.py
+          for script in bin/* scripts/*.sh scripts/*.chroot; do bash -n "$script"; done
+      - name: Compile Rust and test the interface on Debian 13
+        run: docker build --progress=plain -t timor-live-builder .
+      - name: Collect native GTK screenshots
+        run: |
+          mkdir -p screenshots/gtk
+          id=$(docker create timor-live-builder)
+          docker cp "$id:/tmp/timor-gui/screens/." screenshots/gtk/
+          docker rm "$id"
+          test -s screenshots/gtk/gallery.png
+          test -s screenshots/gtk/desktop-widgets.png
+      - name: Assemble hybrid Live ISO
+        run: |
+          mkdir -p out usb
+          # Debian live-build mounts proc and devpts in an isolated disposable runner.
+          docker run --rm --privileged --env INSTALLER --env EXTRAS --mount "type=bind,src=$PWD/out,dst=/out" --mount "type=bind,src=$PWD/usb,dst=/usb" timor-live-builder
+          printf '%s\n' "$GITHUB_SHA" > out/commit.txt
+          (cd out && sha256sum -c SHA256SUMS.txt)
+      - name: Save ISO and checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: Timor-OS-Live-amd64
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify the UEFI file bundle
+        if: env.INSTALLER != 'true'
+        run: (cd usb/Timor-USB && sha256sum -c ../SHA256SUMS.txt)
+      - name: Install virtual machine tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 seabios ovmf python3-pil dosfstools mtools e2fsprogs
+      - name: Boot the ISO in QEMU using BIOS
+        id: bios
+        timeout-minutes: 9
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.4-amd64.iso bios
+      - name: Boot the ISO in QEMU using UEFI
+        if: always() && !cancelled() && steps.bios.outcome != 'skipped'
+        timeout-minutes: 9
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.4-amd64.iso uefi
+      - name: Boot the FAT32 file bundle as a virtual USB stick
+        id: usb
+        if: always() && !cancelled() && env.INSTALLER != 'true' && steps.bios.outcome != 'skipped'
+        timeout-minutes: 10
+        run: /usr/bin/python3 scripts/boot.py usb usb
+      - name: Save tested USB files for UEFI
+        if: always() && !cancelled() && steps.usb.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Timor-USB-FAT32-UEFI
+          path: usb/
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Create a blank ext4 file for the optional second USB
+        if: always() && !cancelled() && steps.usb.outcome == 'success'
+        id: home
+        run: python3 scripts/home.py
+      - name: Save empty home template
+        if: always() && !cancelled() && steps.home.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Timor-Home-2GiB
+          path: home-template/
+          compression-level: 6
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save virtual machine screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Timor-OS-boot-screens
+          path: screenshots/
+          if-no-files-found: ignore
+          retention-days: 7

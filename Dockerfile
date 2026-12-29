@@ -1,0 +1,18 @@
+FROM debian:trixie
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+RUN apt-get -o Acquire::Retries=4 update && apt-get -o Acquire::Retries=4 install -y --no-install-recommends \
+    live-build debootstrap debian-archive-keyring ca-certificates util-linux passwd wget gnupg apt-utils cpio rsync file \
+    isolinux syslinux-common syslinux-utils grub-efi-amd64-bin grub-pc-bin xorriso \
+    squashfs-tools dosfstools mtools xz-utils zstd gzip bzip2 fakeroot \
+    python3 cargo rustc gcc libc6-dev libgtk-3-dev pkg-config \
+    xvfb xauth xdotool python3-gi gir1.2-gtk-3.0 dbus-x11 librsvg2-common rofi papirus-icon-theme fonts-inter
+WORKDIR /source
+COPY Cargo.toml Cargo.lock packages.list ./
+COPY src/ src/
+COPY assets/ assets/
+COPY bin/ bin/
+COPY scripts/ scripts/
+RUN cargo test --offline --locked && cargo build --release --offline --locked \
+ && bash scripts/prepare.sh
+WORKDIR /build
+ENTRYPOINT ["/bin/bash","/source/scripts/build.sh"]

@@ -1,0 +1,30 @@
+#!/bin/bash
+set -eu
+choice=$(printf '%s\n' 'Сохранить оформление' 'Восстановить оформление' 'Анализ файлов' 'Резервные копии документов' | rofi -dmenu -no-custom -format i -p 'Данные' -theme /usr/share/timor/search.rasi) || exit 0
+cfg="$HOME/.config/timor"
+case $choice in
+ 0)
+    folder=$(zenity --file-selection --directory --title='Выберите папку на отдельном носителе') || exit 0
+    file="$folder/Timor-$(date +%Y%m%d-%H%M%S).theme"
+    wall=$(cat "$cfg/wall" 2>/dev/null || echo auto)
+    if [[ $wall == /* ]]; then
+        zenity --question --title='Сохранить оформление' --text='Личное фото остаётся на устройстве. Сохранить тему с автоматическими обоями?' || exit 0
+        wall=auto
+    fi
+    set -C
+    printf '%s\n' "$(cat "$cfg/theme")" "$wall" "$(cat "$cfg/accent" 2>/dev/null || echo '#176def')" "$(cat "$cfg/effects" 2>/dev/null || echo normal)" > "$file"
+    notify-send 'Оформление сохранено' "$(basename -- "$file")";;
+ 1)
+    file=$(zenity --file-selection --title='Сохранённое оформление' --file-filter='Timor | *.theme') || exit 0
+    [[ -f $file && $(stat -Lc %s -- "$file") -le 128 ]] || exit 1
+    mapfile -t d < "$file"
+    if [[ ${#d[@]} == 4 && ${d[0]} =~ ^(light|dark|auto)$ && ${d[1]} =~ ^(auto|silk|day|night|prism)$ && ${d[2]} =~ ^#[a-fA-F0-9]{6}$ && ${d[3]} =~ ^(normal|quiet|glass)$ ]]; then
+        printf '%s\n' "${d[2]}" > "$cfg/accent"
+        echo auto > "$cfg/wall"
+        timor-look "${d[0]}"
+        [[ ${d[1]} == auto ]] || timor-look "${d[1]}"
+        timor-effects "${d[3]}"
+    else zenity --error --text='Неподходящий файл оформления.'; fi;;
+ 2) exec baobab;;
+ 3) exec deja-dup;;
+esac

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="glass" x2="0.35" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#dce3f7"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="5" width="120" height="120" rx="31" fill="#19275a" opacity=".17"/>
+  <rect x="4" y="3" width="120" height="119" rx="31" fill="url(#glass)"/>
+  <g stroke="#000" stroke-opacity=".06">
+    <rect x="21" y="20" width="24" height="24" rx="7" fill="#ff6551"/>
+    <rect x="52" y="20" width="24" height="24" rx="7" fill="#ffb02e"/>
+    <rect x="83" y="20" width="24" height="24" rx="7" fill="#39c595"/>
+    <rect x="21" y="51" width="24" height="24" rx="7" fill="#5c70ef"/>
+    <rect x="52" y="51" width="24" height="24" rx="7" fill="#477aff"/>
+    <rect x="83" y="51" width="24" height="24" rx="7" fill="#41c5e1"/>
+    <rect x="21" y="82" width="24" height="24" rx="7" fill="#933fe1"/>
+    <rect x="52" y="82" width="24" height="24" rx="7" fill="#c753da"/>
+    <rect x="83" y="82" width="24" height="24" rx="7" fill="#fa5690"/>
+  </g>
+</svg>

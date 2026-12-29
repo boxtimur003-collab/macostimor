@@ -1,0 +1,5 @@
+#!/bin/bash
+if wmctrl -l | grep -Fq 'Пункт управления'; then
+    exec wmctrl -c 'Пункт управления'
+fi
+exec timor-center --control

@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+f=$(realpath -e -- "$1")
+[[ -f $f ]] || exit 1
+case $(file -bL --mime-type -- "$f") in
+  image/*) exec ristretto "$f";;
+  video/*|audio/*) exec mpv --no-config --hwdec=auto-safe --no-ytdl --autofit=72%x72% --force-window --ontop -- "$f";;
+  application/pdf) exec atril "$f";;
+  application/zip|application/x-*compressed*|application/x-tar) exec engrampa "$f";;
+  text/*|application/json|application/xml)
+    head -c 262144 -- "$f" | zenity --text-info --title="$(basename -- "$f")" --width=780 --height=550 --font='JetBrains Mono 11';;
+  *) zenity --info --no-markup --title='Сведения о файле' --text="$(basename -- "$f")
+$(file -b -- "$f")
+$(du -h --apparent-size -- "$f" | cut -f1)";;
+esac

@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+test -x /usr/local/bin/timor-center
+test -s /usr/share/backgrounds/timor/prism.png
+test -s /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+test -s /usr/share/timor/launcher.rasi

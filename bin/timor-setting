@@ -1,0 +1,101 @@
+#!/bin/bash
+# Single-value adapter. Inputs come from the fixed choices in preferences.rs.
+set -euo pipefail
+export LC_ALL=C
+action=$1
+key=$2
+value=${3:-}
+cfg="$HOME/.config/timor"
+dock=net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/
+allowed(){
+    for arg in "$@"; do if [[ $arg == "$value" ]]; then return; fi; done
+    exit 2
+}
+xf(){
+    if [[ $action == get ]]; then
+        xfconf-query -c "$1" -p "$2" 2>/dev/null || echo "$4"
+    else
+        xfconf-query -c "$1" -p "$2" -t "$3" -n -s "$value"
+    fi
+}
+case "$key" in
+  wifi|bt|focus|night|remember|mute|animation|zoom|saver)
+    [[ $action == get ]] || allowed true false;;
+esac
+[[ $action == get || $action == set ]] || exit 2
+case "$key" in
+  wifi)
+    if [[ $action == get ]]; then
+        st=$(nmcli radio wifi)
+        if [[ $st == enabled ]]; then echo true; else echo false;fi
+    elif [[ $value == true ]];then nmcli radio wifi on
+    else nmcli radio wifi off;fi;;
+  bt)
+    if [[ $action == get ]];then
+        st=$(bluetoothctl show)
+        if [[ $st == *"Powered: yes"* ]];then echo true;else echo false;fi
+    elif [[ $value == true ]];then bluetoothctl power on
+    else bluetoothctl power off; fi;;
+  connected) nmcli -g NAME connection show --active | sed -n '/^lo$/!p' | paste -sd ', ' -;;
+  device) cat /sys/class/dmi/id/product_name;;
+  memory) awk '/MemTotal:/{printf "%.1f ГБ\n",$2/1048576}' /proc/meminfo;;
+  cpu) awk -F ': ' '/model name/{print $2;exit}' /proc/cpuinfo;;
+  resolution) xrandr --current | awk '/\*/{print $1;exit}';;
+  battery) for f in /sys/class/power_supply/BAT*/capacity;do if [[ -r $f ]];then printf '%s %%\n' "$(cat "$f")";exit;fi;done;exit 1;;
+  brightness) brightnessctl -c backlight -m | cut -d, -f4 | tr -d '%';;
+  volume) pactl get-sink-volume @DEFAULT_SINK@ | awk '{for(i=1;i<=NF;i++)if($i~/%/){gsub(/%/,"",$i);print $i;exit}}';;
+  session) if grep -qw 'boot=live' /proc/cmdline; then echo 'Live · Debian 13';else echo 'Debian 13';fi;;
+  remember) xf xfce4-session /general/SaveOnExit bool false;;
+  focus) xf xfce4-notifyd /do-not-disturb bool false;;
+  saver) xf xfce4-screensaver /saver/enabled bool false;;
+  animation) xf xsettings /Gtk/EnableAnimations bool true;;
+  dpi) [[ $action == get ]] || allowed 96 108 120 144; xf xsettings /Xft/DPI int 96;;
+  pointer) [[ $action == get ]] || allowed 16 24 32 48; xf xsettings /Gtk/CursorThemeSize int 24;;
+  double) [[ $action == get ]] || allowed 250 400 600; xf xsettings /Net/DoubleClickTime int 400;;
+  spaces) [[ $action == get ]] || allowed 1 2 3 4 5; xf xfwm4 /general/workspace_count int 3;;
+  dock|zoom|hide)
+    case "$key" in
+      dock) prop=icon-size; [[ $action == get ]] || allowed 39 44 50 58 66;;
+      hide) prop=hide-mode; [[ $action == get ]] || allowed none intelligent auto;;
+      zoom) prop=zoom-enabled;;
+    esac
+    if [[ $action == get ]];then gsettings get "$dock" "$prop" | tr -d "'"
+    else gsettings set "$dock" "$prop" "$value";fi;;
+  night)
+    if [[ -f $XDG_RUNTIME_DIR/timor-warm ]];then current=true;else current=false;fi
+    if [[ $action == get ]];then echo "$current"
+    elif [[ $value != "$current" ]];then timor-action night;fi;;
+  mute)
+    if [[ $action == get ]];then
+        st=$(pactl get-sink-mute @DEFAULT_SINK@)
+        if [[ $st == *yes ]];then echo true;else echo false;fi
+    elif [[ $value == true ]];then pactl set-sink-mute @DEFAULT_SINK@ 1
+    else pactl set-sink-mute @DEFAULT_SINK@ 0;fi;;
+  profile)
+    if [[ $action == get ]]; then powerprofilesctl get
+    else allowed power-saver balanced performance; powerprofilesctl set "$value";fi;;
+  effects)
+    if [[ $action == get ]];then cat "$cfg/effects" 2>/dev/null || echo normal
+    else allowed quiet normal glass;timor-effects "$value";fi;;
+  keyboard)
+    if [[ $action == get ]];then
+        opts=$(setxkbmap -query)
+        case "$opts" in
+          *grp:ctrl_shift_toggle*) echo ctrl_shift_toggle;;
+          *grp:win_space_toggle*) echo win_space_toggle;;
+          *grp:caps_toggle*) echo caps_toggle;;
+          *grp:alt_shift_toggle*) echo alt_shift_toggle;;
+          *) exit 1;;
+        esac
+    else
+        allowed ctrl_shift_toggle caps_toggle alt_shift_toggle
+        opts=$(setxkbmap -query | sed -n 's/^options:[[:space:]]*//p')
+        args=(-option '')
+        IFS=',' read -r -a items <<<"$opts"
+        for opt in "${items[@]}";do [[ -z "$opt" || $opt == grp:* ]] || args+=(-option "$opt");done
+        setxkbmap -layout us,ru "${args[@]}" -option "grp:$value"
+        mkdir -p "$cfg"
+        printf '%s\n' "$value" >"$cfg/keyboard"
+    fi;;
+  *) exit 2;;
+esac

@@ -1,0 +1,115 @@
+"""Static and staging checks. Python >= 3.11, no external dependencies."""
+import configparser
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+sys.dont_write_bytecode=True
+import tomllib
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    data = path.read_bytes()
+    assert b'\r' not in data and b'\0' not in data, path
+    return data.decode('utf-8')
+
+
+def section(path, name):
+    doc = configparser.ConfigParser(interpolation=None)
+    doc.read_string(read(path))
+    return doc[name]
+
+
+assert sys.flags.optimize == 0
+assert (ROOT / '.github/workflows/timor-iso.yml').is_file()
+packages = read(ROOT / 'packages.list').splitlines()
+assert len(set(packages)) == len(packages)
+assert all(re.fullmatch('[a-z0-9][a-z0-9.+-]+', pkg) for pkg in packages)
+for name in 'lightdm xfce4-session thunar celluloid xcape rofi plank xfwm4 xfce4-panel live-config-systemd live-boot linux-image-amd64'.split():
+    assert name in packages, name
+assert tomllib.loads(read(ROOT/'Cargo.toml'))['package']['name'] == 'timor-center'
+assert len(tomllib.loads(read(ROOT/'Cargo.lock'))['package']) == 1
+for path in list((ROOT/'bin').glob('*')) + list((ROOT/'scripts').glob('*.sh')) + list((ROOT/'scripts').glob('*.chroot')):
+    assert read(path).startswith('#!/bin/bash\n'), path
+for path in (ROOT/'scripts').glob('*.py'):
+    compile(read(path), str(path), 'exec')
+for path in (ROOT/'src').glob('*.rs'):
+    assert 'windows_sys' not in read(path)
+
+with tempfile.TemporaryDirectory() as work:
+    art = Path(work)
+    stage = art / 'overlay'
+    for mode in ('silk','prism','day','night'):
+        (art / (mode+'.ppm')).write_bytes(b'P6\n2 1\n255\n'+bytes(range(6)))
+    subprocess.run([sys.executable, str(ROOT/'scripts/layout.py'), str(stage), str(art)], check=True)
+    for path in stage.rglob('*.png'):
+        assert path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+    assert len(list(stage.rglob('*.png'))) == 12
+    for path in stage.rglob('*.xml'):
+        ET.parse(path)
+    for icon in ('timor-settings.svg', 'timor-grid.svg'):
+        ET.parse(stage/'usr/share/icons/hicolor/scalable/apps'/icon)
+    thunar=ET.parse(stage/'etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/thunar.xml')
+    assert thunar.find("./property[@name='misc-volume-management']").attrib['value']=='false'
+    seat=section(stage/'etc/lightdm/lightdm.conf.d/55-timor.conf','Seat:*')
+    assert seat['user-session']=='xfce' and 'autologin-user' not in seat
+    assert 'username=timor' in read(ROOT/'scripts/build.sh')
+    for icon in (stage/'usr/share/icons/hicolor/scalable/apps').glob('*.svg'):
+        ET.parse(icon)
+    cfg = stage / 'etc/skel/.config'
+    panel = ET.parse(stage/'etc/xdg/xfce4/panel/default.xml')
+    ids = [v.attrib['value'] for v in panel.findall(".//property[@name='plugin-ids']/value")]
+    plugins = panel.findall("./property[@name='plugins']/property")
+    assert len(ids) == len(plugins) == len(set(ids))
+    for i, p in zip(ids, plugins):
+        assert p.attrib['name'] == 'plugin-'+i
+        if p.attrib['value'] == 'launcher':
+            entry = p.find("./property[@name='items']/value").attrib['value']
+            assert (cfg/'xfce4/panel'/('launcher-'+i)/entry).is_file()
+    for path in stage.rglob('*.desktop'):
+        item = section(path,'Desktop Entry')
+        if item.get('Hidden')=='true': continue
+        if item['Type']=='X-XFCE-Helper':
+            assert item['X-XFCE-Commands']=='timor-files;'
+            continue
+        cmd = item['Exec'].split()[0]
+        if item['Icon'].startswith('timor'):
+            assert (stage/'usr/share/icons/hicolor/scalable/apps'/(item['Icon']+'.svg')).is_file()
+        if cmd.startswith('timor-') and cmd != 'timor-center':
+            assert (stage/'usr/local/bin'/cmd).is_file(), cmd
+    for unit in ('timor-widgets.service','timor-glass.service','timor-theme.timer','timor-theme.service'):
+        assert (stage/'etc/systemd/user'/unit).exists()
+    assert 'Latitude 5420' in read(stage/'etc/X11/Xsession.d/81timor-latitude')
+    for key in ('<Super>space','<Super>e','<Super>a','<Super>i','<Super>l'):
+        assert key in read(stage/'usr/local/bin/timor-session')
+    from preview import sections
+    assert not (stage/'usr/share/icons/hicolor/scalable/apps/timor.svg').exists()
+    for i, (name, commands) in enumerate(sections()):
+        assert name and commands
+        ET.parse(stage/f'usr/share/timor/nav{i}.svg')
+    service=read(stage/'etc/systemd/user/timor-widgets.service')
+    assert 'timor-center --desktop-widgets' in service
+    assert 'conky' not in service
+    assert (cfg/'gtk-4.0/gtk.css').exists()
+    assert 'timor-center --widgets' in read(stage/'usr/local/bin/timor-widgets')
+    assert 'timor-widgets' in read(stage/'usr/local/bin/timor-session')
+    assert (cfg/'timor/widgets').read_text().splitlines()[0]=='1 0 1'
+    assert (stage/'usr/share/xfce4/helpers/timor-files.desktop').exists()
+    dock = sorted((cfg/'plank/dock1/launchers').glob('*.dockitem'))
+    refs = {section(p, 'PlankDockItemPreferences')['Launcher'] for p in dock}
+    assert len(refs) == len(dock) == 10
+    assert all(r.startswith('file:///usr/share/applications/') and r.endswith('.desktop') for r in refs)
+    mime = section(cfg/'mimeapps.list', 'Default Applications')
+    assert mime['inode/directory'] == 'timor-files.desktop;'
+    assert all('Celluloid.desktop;' in value for k, value in mime.items() if k.startswith('video/'))
+    assert 'video/mp4' in mime
+    for mode in ('Light','Dark'):
+        folder = stage / ('usr/share/themes/Timor-'+mode+'/xfwm4')
+        assert len(list(folder.glob('*.xpm'))) == 40
+        for button in ('close','hide','maximize'):
+            assert (folder/(button+'-active.xpm')).is_file()
+    print(f'OK: {len(packages)} package names, {len(ids)} panel items, {len(dock)} dock items, {len(mime)} MIME defaults, two themes')

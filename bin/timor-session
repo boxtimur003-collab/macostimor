@@ -1,0 +1,68 @@
+#!/bin/bash
+set -u
+exec 8>"$XDG_RUNTIME_DIR/timor-init.lock"
+flock -n 8 || exit 0
+exec >"$XDG_RUNTIME_DIR/timor-session.log" 2>&1
+cfg="$HOME/.config/timor"
+mkdir -p "$cfg"
+systemctl --user import-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP
+for n in {1..30}; do
+    xfconf-query -c xfce4-keyboard-shortcuts -l | grep -q '^/commands/custom/' && break
+    sleep .2
+done
+shortcut() {
+    xfconf-query -c xfce4-keyboard-shortcuts -p "/commands/custom/$1" -n -t string -s "$2"
+}
+for key in Super_L Super_R; do
+    xfconf-query -c xfce4-keyboard-shortcuts -p "/commands/custom/$key" -r 2>/dev/null || true
+done
+shortcut '<Primary>space' timor-apps
+shortcut '<Super>space' timor-search
+shortcut '<Super>e' timor-files
+shortcut '<Super>a' timor-control
+shortcut '<Super>i' timor-center
+shortcut '<Super>w' timor-widgets
+shortcut '<Super>r' timor-restore
+shortcut '<Super>f' catfish
+shortcut '<Super>l' timor-lock
+shortcut '<Super>v' 'timor-action clipboard'
+shortcut '<Super>Return' xfce4-terminal
+shortcut '<Super>Tab' 'rofi -show window -show-icons -theme /usr/share/timor/search.rasi'
+shortcut 'Print' 'xfce4-screenshooter -r'
+for k in 1 2 3;do shortcut "<Super>$k" "wmctrl -s $((k-1))";done
+if ! pgrep -x -u "$UID" xcape >/dev/null; then xcape -t 330 -e 'Super_L=Control_L|space;Super_R=Control_L|space' 8>&-; fi
+if [[ ! -e "$cfg/ready-v3" ]]; then
+    setxkbmap -layout us,ru -option grp:alt_shift_toggle
+    gsettings set io.github.celluloid-player.Celluloid mpv-options "'--hwdec=auto-safe'"
+    if [[ $(cat /sys/class/dmi/id/product_name 2>/dev/null) == "Latitude 5420" ]] && xrandr --current | grep -q '1920x1080.*\*';then
+        xfconf-query -c xsettings -p /Xft/DPI -n -t int -s 108
+        xfconf-query -c xfwm4 -p /general/vblank_mode -n -t string -s auto
+    fi
+    dock='net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/'
+    gsettings set "$dock" position bottom
+    gsettings set "$dock" icon-size 44
+    if xrandr --current | awk '/\*/{split($1,size,"x");if (size[1]<1200) small=1} END{exit !small}';then gsettings set "$dock" icon-size 39;fi
+    gsettings set "$dock" zoom-enabled true
+    gsettings set "$dock" zoom-percent 126
+    gsettings set "$dock" hide-mode intelligent
+    gsettings set "$dock" show-dock-item false
+    printf 'light\n' >"$cfg/theme"
+    printf 'auto\n' >"$cfg/wall"
+    touch "$cfg/ready-v3"
+fi
+if [[ -f "$cfg/keyboard" ]];then timor-setting set keyboard "$(cat "$cfg/keyboard")";fi
+for n in {1..24}; do
+    xfconf-query -c xfce4-desktop -l | grep -q '/last-image$' && break
+    sleep .2
+done
+mode=$(cat "$cfg/theme" 2>/dev/null || echo light)
+if [[ $mode == auto ]]; then
+    # Recalculate light/dark on login while keeping a manually selected wallpaper.
+    timor-look resume
+else timor-look "$mode"; fi
+[[ -s "$cfg/active" ]] || timor-look light
+systemctl --user start timor-theme.timer
+if [[ -s "$cfg/widgets" ]]; then systemctl --user start timor-widgets.service; fi
+if [[ $(cat "$cfg/effects" 2>/dev/null) == glass ]];then timor-effects glass;fi
+if ! pgrep -x -u "$UID" plank >/dev/null;then plank 8>&- & fi
+if mountpoint -q /home && grep -qw 'boot=live' /proc/cmdline; then notify-send 'Timor' 'Подключена постоянная домашняя папка'; fi

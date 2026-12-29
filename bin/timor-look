@@ -1,0 +1,68 @@
+#!/bin/bash
+set -eu
+cfg="$HOME/.config/timor"
+mkdir -p "$cfg"
+change_bg(){
+    local file="/usr/share/backgrounds/timor/$1.png"
+    if [[ $1 == custom ]]; then file=$2;fi
+    test -s "$file"
+    while IFS= read -r prop; do
+        xfconf-query -c xfce4-desktop -p "$prop" -s "$file"
+    done < <(xfconf-query -c xfce4-desktop -l | grep '/last-image$' || true)
+    while read -r output; do
+        prop="/backdrop/screen0/monitor$output/workspace0/last-image"
+        xfconf-query -c xfce4-desktop -p "$prop" -n -t string -s "$file"
+    done < <(xrandr --query | awk '$2=="connected" {print $1}')
+}
+mode=$1
+case "$mode" in
+  choose|custom)
+    if [[ $mode == choose ]]; then
+        photo=$(zenity --file-selection --title='Свой фон' --file-filter='Изображения | *.png *.jpg *.jpeg *.webp *.PNG *.JPG *.JPEG') || exit 0
+    else photo=$2;fi
+    [[ $photo == /* && -f $photo && -r $photo && $photo != *$'\n'* ]] || exit 1
+    change_bg custom "$photo"
+    printf '%s\n' "$photo" >"$cfg/wall";exit;;
+  silk|day|prism|night) change_bg "$mode";printf '%s\n' "$mode" >"$cfg/wall";exit;;
+  accent)
+    if [[ $# == 2 ]]; then idx=$2; else idx=$(printf '%s\n' 'Синий' 'Графит' 'Бирюза' 'Лаванда' 'Коралл' | rofi -dmenu -no-custom -format i -p 'Акцент' -theme /usr/share/timor/search.rasi) || exit 0; fi
+    colors=('#176def' '#536171' '#087d76' '#7652cc' '#c84b38')
+    [[ $idx =~ ^[0-4]$ ]] || exit 0
+    printf '%s\n' "${colors[$idx]}" >"$cfg/accent"
+    mode=$(cat "$cfg/theme" 2>/dev/null || echo light);;
+  auto) printf 'auto\n' >"$cfg/theme"; printf 'auto\n' >"$cfg/wall";;
+  light|dark) printf '%s\n' "$mode" >"$cfg/theme";;
+  resume) mode=auto;;
+  tick) [[ $(cat "$cfg/theme" 2>/dev/null || echo light) == auto ]] || exit 0
+        mode=auto;;
+  *) exit 2;;
+esac
+if [[ $mode == auto ]]; then
+    now=$(date +%H)
+    mode=light
+    if ((10#$now < 7 || 10#$now >= 19));then mode=dark;fi
+    if [[ ${1:-} == tick && $(cat "$cfg/active" 2>/dev/null || true) == "$mode" ]]; then exit; fi
+fi
+if [[ $mode == light ]];then
+    gtk=Orchis-Light;icons=Papirus;frame=Timor-Light; ink='#ffffff';panel='rgba(40,39,39,0.46)';dark=true;wall=silk
+else
+    gtk=Orchis-Dark;icons=Papirus-Dark;frame=Timor-Dark;ink='#f5f6fa';panel='rgba(16,18,26,0.62)';dark=true;wall=night
+fi
+accent=$(cat "$cfg/accent" 2>/dev/null || echo '#176def')
+[[ $accent =~ ^#[a-fA-F0-9]{6}$ ]] || accent='#176def'
+mkdir -p "$HOME/.config/gtk-3.0"
+printf '@define-color timor_accent %s;\n@define-color timor_ink %s;\n@define-color timor_panel %s;\n' "$accent" "$ink" "$panel" >"$HOME/.config/gtk-3.0/timor-colors.css"
+if [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]]; then
+    sed -i -E "s/^(@define-color accent(_bg)?_color )#[a-fA-F0-9]{6};/\\1$accent;/" "$HOME/.config/gtk-4.0/gtk.css"
+fi
+xfconf-query -c xsettings -p /Net/ThemeName -s "$gtk"
+xfconf-query -c xsettings -p /Net/IconThemeName -s "$icons"
+xfconf-query -c xfwm4 -p /general/theme -s "$frame"
+xfconf-query -c xfce4-panel -p /panels/dark-mode -s "$dark" || true
+gsettings set org.gnome.desktop.interface gtk-theme "$gtk"
+gsettings set org.gnome.desktop.interface icon-theme "$icons"
+gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode" || true
+gsettings set net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/ theme "$frame"
+if [[ $(cat "$cfg/wall" 2>/dev/null || echo auto) == auto ]];then change_bg "$wall";fi
+echo "$mode" >"$cfg/active"
+if [[ $1 == accent && $# == 1 ]]; then notify-send 'Цвет акцента' 'Новый цвет появится при следующем открытии приложений.';fi

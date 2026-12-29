@@ -1,0 +1,42 @@
+@import url("timor-colors.css");
+/* Shared GTK3 language for media, archive, file, network and session dialogs. */
+window.csd decoration {border-radius:15px;box-shadow:0 8px 27px alpha(black,.18),0 0 0 1px alpha(black,.08);}
+headerbar:not(#lamps), .titlebar:not(#windowbar):not(#lamps) {border-radius:14px 14px 0 0;min-height:40px;background:@theme_bg_color;border:0;box-shadow:inset 0 -1px alpha(@theme_fg_color,.06);}
+headerbar button.titlebutton {min-height:13px;min-width:13px;padding:0;margin:0 2px;border-radius:30px;border:0;box-shadow:none;}
+headerbar button.titlebutton.close {background:#ff6058;}
+headerbar button.titlebutton.minimize {background:#ffbd35;}
+headerbar button.titlebutton.maximize {background:#2ac742;}
+headerbar button.titlebutton.close image,headerbar button.titlebutton.minimize image,headerbar button.titlebutton.maximize image {opacity:0;}
+headerbar:hover button.titlebutton image {opacity:.68;color:#231f20;-gtk-icon-transform:scale(.7);}
+dialog .dialog-action-area, messagedialog .dialog-action-area {padding:10px;}
+dialog button:not(.titlebutton), .thunar toolbar button, filechooser button {border-radius:9px;box-shadow:none;}
+dialog button.suggested-action,dialog button.default,button.suggested-action {background:@timor_accent;color:white;border:0;}
+dialog entry, filechooser entry, entry.search {border-radius:11px;box-shadow:none;}
+dialog stacksidebar row, filechooser placessidebar row {border-radius:7px;min-height:27px;margin:1px 7px;}
+dialog stacksidebar row:selected, filechooser placessidebar row:selected {color:white;background:@timor_accent;}
+dialog toolbar, filechooser toolbar, .thunar toolbar {background:alpha(@theme_fg_color,.025);border:0;box-shadow:none;}
+menu, popover {border-radius:12px;padding:5px;box-shadow:0 3px 12px alpha(black,.15);}
+menuitem, popover modelbutton {border-radius:7px;padding:4px 10px;}
+menuitem:hover, popover modelbutton:hover {background:@timor_accent;color:white;}
+scale highlight,switch:checked {background:@timor_accent;}
+scrollbar slider {border-radius:10px;min-width:5px;min-height:5px;}
+tooltip {border-radius:9px;}
+.xfce4-panel#XfcePanelWindow {background-color:@timor_panel;color:@timor_ink; border:none;}
+.xfce4-panel button {color:@timor_ink; text-shadow:0 1px 2px alpha(black,.25);border-radius:6px; padding:1px 4px; background:transparent; box-shadow:none; border:none;}
+.xfce4-panel button:hover {background:alpha(@timor_ink,0.11);}
+.xfce4-panel #clock-button label {font-weight:500; padding:0 6px;}
+.thunar .sidebar,#locations {background-color:alpha(@theme_fg_color,0.045);border-right:1px solid alpha(@theme_fg_color,0.07);}
+.thunar .sidebar row {border-radius:7px; padding:5px;}
+.thunar toolbar {padding:5px;}
+#locations button {padding:7px 10px; border:none; background:none; box-shadow:none; border-radius:7px;}
+#locations button:hover {background:alpha(@timor_accent,.14);}
+#section {font: bold 12px Inter; opacity:.6; padding:7px;}
+#quick {background:alpha(@theme_bg_color,.96);border-radius:19px;border:1px solid alpha(@theme_fg_color,.12);}
+#quick button {background:alpha(@theme_fg_color,.055);padding:10px;border:none;box-shadow:none;border-radius:12px;}
+#quick button:hover {background:alpha(@timor_accent,.16);}
+#quick #value {padding:0 8px; font:500 14px Inter;}
+#quick #heading {font:bold 17px Inter; padding-bottom:6px;}
+#quick scale highlight, selection, #locations button:active, iconview:selected {background-color:@timor_accent;color:white;}
+iconview {padding:12px;}
+iconview:selected {border-radius:9px;}
+notebook header tab:checked {box-shadow: inset 0 -2px @timor_accent;}

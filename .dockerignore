@@ -1,0 +1,12 @@
+*
+!Cargo.toml
+!Cargo.lock
+!packages.list
+!src/
+!src/**
+!bin/
+!bin/**
+!scripts/
+!scripts/**
+!assets/
+!assets/**

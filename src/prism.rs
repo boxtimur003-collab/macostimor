@@ -1,4 +1,9 @@
-use super::*;
+pub fn mix(a: u32, b: u32, v: f32) -> u32 {
+    let n = (v.clamp(0., 1.) * 256.) as u32;
+    let ch = |mask| (((a & mask) * (256 - n) + (b & mask) * n) >> 8) & mask;
+    ch(0xff00ff) | ch(0xff00)
+}
+
 // Smooth, overlapping folds. Render once when the monitor or profile changes.
 pub fn wallpaper(w: i32, h: i32) -> Vec<u32> {
     let mut out = vec![0; (w * h) as usize];
@@ -58,79 +63,4 @@ pub fn wallpaper(w: i32, h: i32) -> Vec<u32> {
         }
     }
     out
-}
-impl Desk {
-    // Tint from the static wallpaper. No live blur or GPU compositing needed.
-    pub fn material(&mut self, r: R, radius: i32, tint: u32, amount: f32) {
-        let amount = if self.c.solid || self.photo.is_empty() {
-            0.
-        } else {
-            amount
-        };
-        let [x, y, w, h] = r.map(|n| self.s.px(n));
-        let (sw, sh) = (self.s.w, self.s.h);
-        let rad = self.s.px(radius).min(w / 2).min(h / 2) as f32;
-        unsafe {
-            GdiFlush();
-        }
-        let buf = self.s.data();
-        for j in (-y).max(0)..h.min(sh - y) {
-            let t = j as f32 / h as f32;
-            let base = mix(tint, 0xffffff, 0.046 * (1. - t));
-            let dy = (rad - j.min(h - j - 1) as f32 - 0.5).max(0.);
-            let off = (rad - (rad * rad - dy * dy).max(0.).sqrt()).round() as i32;
-            for i in off.max(-x)..(w - off).min(sw - x) {
-                let k = ((y + j) * sw + x + i) as usize;
-                let mut col = base;
-                if amount > 0. {
-                    let dist = (self.photo.len() - k - 1).min(k).min((sw * 12) as usize);
-                    let soft = mix(
-                        self.photo[k],
-                        mix(self.photo[k - dist], self.photo[k + dist], 0.5),
-                        0.64,
-                    );
-                    col = mix(base, soft, amount);
-                }
-                if radius > 0 && (i == off || i == w - off - 1 || j == 0 || j == h - 1) {
-                    col = mix(col, 0xffffff, 0.32 - 0.21 * t);
-                }
-                buf[k] = col;
-            }
-        }
-    }
-    pub fn shadow(&mut self, r: R, rad: i32) {
-        let [x, y, w, h] = r.map(|n| self.s.px(n));
-        let (sw, sh) = (self.s.w, self.s.h);
-        let radius = self.s.px(rad);
-        let blur = self.s.px(18).max(1);
-        let dy = self.s.px(5);
-        unsafe {
-            GdiFlush();
-        }
-        let buf = self.s.data();
-        let band = radius + dy;
-        for j in (-y).max(-blur)..(sh - y).min(h + blur + dy) {
-            let mut i = (-x).max(-blur);
-            let ry = (radius - (j - dy).min(h - 1 - j + dy)).max(0);
-            while i < (sw - x).min(w + blur) {
-                if j >= band && j < h - band && i >= band && i < w - band {
-                    i = w - band;
-                    continue;
-                }
-                let rx = (radius - i.min(w - 1 - i)).max(0);
-                let dist = ((rx * rx + ry * ry) as f32).sqrt() - radius as f32;
-                let weight = (1. - dist.max(0.) / blur as f32).max(0.);
-                if weight > 0. {
-                    let k = ((y + j) * sw + x + i) as usize;
-                    let old = if buf[k] != EMPTY {
-                        buf[k]
-                    } else {
-                        self.photo.get(k).copied().unwrap_or(0x08091a)
-                    };
-                    buf[k] = mix(old, 0x080714, 0.46 * weight * weight);
-                }
-                i += 1;
-            }
-        }
-    }
 }
