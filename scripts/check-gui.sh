@@ -109,20 +109,35 @@ test "$(readlink "/proc/$folder_pid/exe")" = /overlay/usr/local/bin/timor-center
 kill "$folder_pid"
 phase=launcher
 echo "GUI test $phase"
-timor-apps &
-pid=$!
-timeout 20s xdotool search --sync --onlyvisible --class '[Rr]ofi' >/dev/null
-sleep .5
-python3 scripts/capture.py launcher
-xdotool key ctrl+space
-for i in {1..20}; do
-    if ! kill -0 "$pid" 2>/dev/null; then
-        rc=0
-        wait "$pid" || rc=$?
-        test "$rc" -eq 1
-        exit
-    fi
-    sleep .2
-done
-echo 'The app grid did not close on Ctrl+Space' >&2
-exit 1
+# Compare the two cancel keys in drun mode, without assuming dmenu exit codes.
+check_close() {
+    local key=$1 pid win rc=0
+    timor-apps &
+    pid=$!
+    win=$(timeout 20s xdotool search --sync --onlyvisible --class '[Rr]ofi')
+    sleep .5
+    if [[ $key == ctrl+space ]]; then python3 scripts/capture.py launcher; fi
+    xdotool search --onlyvisible --class '[Rr]ofi' >/dev/null
+    kill -0 "$pid"
+    xdotool key --clearmodifiers "$key"
+    for i in {1..20}; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid" || rc=$?
+            printf 'Launcher key=%s pid=%s window=%s exit=%s\n' "$key" "$pid" "$win" "$rc"
+            if ((rc > 1)); then return 1; fi
+            if xdotool search --onlyvisible --class '[Rr]ofi' >/dev/null; then
+                echo "Rofi still visible after $key" >&2
+                return 1
+            fi
+            close_status=$rc
+            return 0
+        fi
+        sleep .2
+    done
+    echo "The app grid did not close on $key" >&2
+    return 1
+}
+check_close Escape
+escape_status=$close_status
+check_close ctrl+space
+test "$close_status" -eq "$escape_status"
