@@ -381,10 +381,26 @@ impl Order {
 }
 #[test]
 fn file_order() {
-    let dir = Path::new(".");
-    assert!(Order::Name.key(&dir.join("src")) < Order::Name.key(&dir.join("Cargo.toml")));
-    assert!(Order::Size.key(&dir.join("README.md")) < Order::Size.key(&dir.join("Cargo.toml")));
-    assert!(Order::Kind.key(Path::new("z.JPG")) < Order::Kind.key(Path::new("a.png")));
+    let dir = env::temp_dir().join(format!(
+        "timor-order-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let a = dir.join("a.png");
+    let z = dir.join("z.JPG");
+    fs::write(&a, b"1").unwrap();
+    fs::write(&z, b"22").unwrap();
+    assert!(Order::Name.key(&dir) < Order::Name.key(&a));
+    assert!(Order::Name.key(&a) < Order::Name.key(&z));
+    assert!(Order::Size.key(&z) < Order::Size.key(&a));
+    assert!(Order::Kind.key(&z) < Order::Kind.key(&a));
+    fs::remove_file(a).unwrap();
+    fs::remove_file(z).unwrap();
+    fs::remove_dir(dir).unwrap();
 }
 impl Tab {
     unsafe fn view_photo(&self, win: Widget, p: &Path) {
