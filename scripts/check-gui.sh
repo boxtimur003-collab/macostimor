@@ -1,8 +1,18 @@
 #!/bin/bash
-set -eu
+set -Eeu
+report_failure() {
+    local rc=$1 line=$2
+    printf 'GUI test failed in %s at line %s (exit %s)\n' "$phase" "$line" "$rc" >&2
+    xdotool search --onlyvisible --name . getwindowname %@ >&2 || true
+    exit "$rc"
+}
+phase=themes
+trap 'report_failure "$?" "$LINENO"' ERR
 export PATH="/overlay/usr/local/bin:$PATH"
 rofi -rasi-validate /usr/share/timor/launcher.rasi
 rofi -rasi-validate /usr/share/timor/search.rasi
+phase=settings
+echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center &
 pid=$!
 timeout 20s xdotool search --sync --onlyvisible --name 'Системные настройки' >/dev/null
@@ -16,12 +26,16 @@ wait "$pid" || true
 # Exercise the exact GTK gallery, including SVG rendering at desktop size.
 mkdir -p "$HOME/.config/timor"
 printf '1 0 1\n0 0 0\n1 2500 0\n2 0 5200\n3 10000 0\n' >"$HOME/.config/timor/widgets"
+phase=desktop-widgets
+echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --desktop-widgets &
 cards=$!
 timeout 12s xdotool search --sync --onlyvisible --name 'Виджет · Часы' >/dev/null
 sleep .5
 test "$(xdotool search --onlyvisible --name 'Виджет · ' | wc -l)" -eq 4
 python3 scripts/capture.py desktop-widgets
+phase=gallery
+echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --widgets &
 pid=$!
 timeout 12s xdotool search --sync --onlyvisible --name 'Галерея виджетов' >/dev/null
@@ -35,8 +49,10 @@ for i in {1..20};do
     kill -0 "$cards" 2>/dev/null || break
     sleep .2
 done
-if kill -0 "$cards" 2>/dev/null;then exit 1;fi
+if kill -0 "$cards" 2>/dev/null; then echo "Widgets did not stop after hiding" >&2; exit 1; fi
 wait "$cards"
+phase=power
+echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --power &
 pid=$!
 timeout 10s xdotool search --sync --onlyvisible --name 'Завершение работы' >/dev/null
@@ -46,6 +62,8 @@ kill "$pid"
 wait "$pid" || true
 mkdir -p "$HOME/Documents" "$HOME/Downloads" "$HOME/Pictures"
 printf 'Timor OS\n' >"$HOME/Timor-test.txt"
+phase=files
+echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --files &
 pid=$!
 timeout 12s xdotool search --sync --onlyvisible --name 'Файлы' >/dev/null
@@ -73,6 +91,8 @@ test -d "$HOME/TimorFolder"
 kill "$pid"
 wait "$pid" || true
 # Check Spotlight through its installed entry point and open a test file's parent.
+phase=spotlight
+echo "GUI test $phase"
 timor-search &
 pid=$!
 timeout 15s xdotool search --sync --onlyvisible --class '[Rr]ofi' >/dev/null
@@ -82,10 +102,13 @@ sleep .35
 python3 scripts/capture.py spotlight
 xdotool key --clearmodifiers alt+Return
 folder_id=$(timeout 12s xdotool search --sync --onlyvisible --name '^Файлы$' | head -n 1)
+test -n "$folder_id"
 wait "$pid"
 folder_pid=$(xdotool getwindowpid "$folder_id")
 test "$(readlink "/proc/$folder_pid/exe")" = /overlay/usr/local/bin/timor-center
 kill "$folder_pid"
+phase=launcher
+echo "GUI test $phase"
 timor-apps &
 pid=$!
 timeout 20s xdotool search --sync --onlyvisible --class '[Rr]ofi' >/dev/null

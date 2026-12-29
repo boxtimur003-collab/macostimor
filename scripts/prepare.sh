@@ -17,7 +17,6 @@ install -D -m 644 assets/center.css /usr/share/timor/center.css
 install -D -m 644 assets/search.rasi /usr/share/timor/search.rasi
 install -D -m 644 assets/launcher.rasi /usr/share/timor/launcher.rasi
 export XDG_RUNTIME_DIR=/tmp/timor-gui
-useradd -m -s /bin/bash timor-test
 install -d -o timor-test -m 700 "$XDG_RUNTIME_DIR"
 install -D -m 644 assets/timor-grid.svg /usr/share/icons/hicolor/scalable/apps/timor-grid.svg
 install -D -m 644 /overlay/usr/share/applications/timor-center.desktop /usr/share/applications/timor-center.desktop

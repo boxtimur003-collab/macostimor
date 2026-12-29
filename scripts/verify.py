@@ -24,7 +24,19 @@ def section(path, name):
     return doc[name]
 
 
+def check_rofi_units(path):
+    # Catch CSS viewport sizes even on hosts without rofi. Its parser runs in Debian.
+    source = read(path)
+    tokens = r'"(?:\\.|[^"\\])*"|/\*.*?\*/|//[^\n]*|(?<![\w#])\d+(?:\.\d+)?(?:d?v[wh]|vmin|vmax|rem)\b'
+    for match in re.finditer(tokens, source, re.S | re.I):
+        if match[0][0].isdigit():
+            line = source.count('\n', 0, match.start()) + 1
+            raise ValueError(f'{path.name}:{line} - unsupported rofi distance {match[0]}, use px')
+
+
 assert sys.flags.optimize == 0
+for theme in ('launcher.rasi', 'search.rasi'):
+    check_rofi_units(ROOT/'assets'/theme)
 assert (ROOT / '.github/workflows/timor-iso.yml').is_file()
 packages = read(ROOT / 'packages.list').splitlines()
 assert len(set(packages)) == len(packages)
@@ -109,6 +121,8 @@ with tempfile.TemporaryDirectory() as work:
     assert 'timor-widgets' in read(stage/'usr/local/bin/timor-session')
     assert (cfg/'timor/widgets').read_text().splitlines()[0]=='1 0 1'
     assert (stage/'usr/share/xfce4/helpers/timor-files.desktop').exists()
+    for theme in ('launcher.rasi', 'search.rasi'):
+        assert read(stage/'usr/share/timor'/theme) == read(ROOT/'assets'/theme)
     launcher = read(stage/'usr/local/bin/timor-apps')
     assert '-modes drun,window' in launcher and 'Control+Tab' in launcher
     assert 'mode-switcher' in read(stage/'usr/share/timor/launcher.rasi')
