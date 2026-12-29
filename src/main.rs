@@ -123,7 +123,7 @@ static PAGES: &[Page] = &[
                 "Фотографии",
                 "Просмотр изображений",
                 "timor-photos",
-                &["ristretto"],
+                &["timor-center", "--photos"],
             ),
             Tile(
                 "Заметки",
@@ -681,6 +681,7 @@ fn main() {
         Some("--power") => unsafe { power::run() },
         Some("--control") => unsafe { quick::run() },
         Some("--files") => unsafe { files::run() },
+        Some("--photos") => unsafe { files::photos::run() },
         Some("--index") => orbit::index(),
         Some("--compute") => orbit::compute(),
         Some("--check") => {

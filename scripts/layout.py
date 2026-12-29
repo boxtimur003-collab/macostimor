@@ -301,13 +301,13 @@ shutil.copyfile(OUT/(CONF+'xfce4-panel.xml'),asset_dir/'default.xml')
 docks=['timor-files','timor-apps','firefox-esr','timor-notes','timor-calendar','timor-photos','timor-video','timor-store','timor-center','timor-trash']
 for key,title,cmd,show in [
  ('files','Файлы','timor-files %f',True),('notes','Заметки','xfce4-notes',False),
- ('calendar','Календарь','orage',False),('photos','Фотографии','ristretto',False),
+ ('calendar','Календарь','orage',False),('photos','Фотографии','timor-center --photos %f',True),
  ('video','Медиаплеер','celluloid',False),('store','Магазин','gnome-software',False),
  ('trash','Корзина','thunar trash:///',False),('search','Поиск','timor-search',True),
  ('control','Пункт управления','timor-control',True),('profile','Режим работы','timor-profile',True),
  ('term','Терминал','xfce4-terminal',False)]:
     icon={'search':'system-search','profile':'battery'}.get(key,'timor-'+key)
-    write('usr/share/applications/timor-'+key+'.desktop',desktop(title,cmd,icon,show)+('MimeType=inode/directory;\n' if key=='files' else ''))
+    write('usr/share/applications/timor-'+key+'.desktop',desktop(title,cmd,icon,show)+('MimeType=inode/directory;\n' if key=='files' else 'MimeType=image/jpeg;image/png;image/bmp;\n' if key=='photos' else ''))
 for i,app in enumerate(docks):
     write(SKEL+f'plank/dock1/launchers/{i:02}.dockitem','[PlankDockItemPreferences]\nLauncher=file:///usr/share/applications/'+app+'.desktop')
 for f in OUT.rglob('*.xml'): ET.parse(f)

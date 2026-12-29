@@ -1,6 +1,7 @@
 //! Native file browser with per-tab search, sheet dialogs and non-replacing operations.
 mod dialogs;
 mod find;
+pub(super) mod photos;
 use super::*;
 use std::{
     collections::HashMap,
@@ -126,6 +127,7 @@ struct Tab {
     forward: Vec<PathBuf>,
     paths: Vec<PathBuf>,
     hidden: bool,
+    order: Order,
     favorites: bool,
 }
 const TAGS: [(&str, &str); 5] = [
@@ -330,7 +332,67 @@ fn formats_size() {
     assert_eq!(bytes(32768), "32.0 КБ");
     assert_eq!(bytes(1073741824), "1.0 ГБ");
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Order {
+    Name,
+    Recent,
+    Size,
+    Kind,
+}
+impl Order {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Name => "Имя",
+            Self::Recent => "Сначала новые",
+            Self::Size => "Сначала крупные",
+            Self::Kind => "Тип",
+        }
+    }
+    fn key(self, p: &Path) -> (bool, String, std::cmp::Reverse<u64>, String) {
+        let meta = p.metadata().ok();
+        let file = !meta.as_ref().is_some_and(|m| m.is_dir());
+        let kind = if file && self == Self::Kind {
+            p.extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase()
+        } else {
+            String::new()
+        };
+        let value = match self {
+            Self::Size if file => meta.map(|m| m.len()).unwrap_or_default(),
+            Self::Recent => meta
+                .and_then(|m| m.modified().ok())
+                .and_then(|d| d.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or_default(),
+            _ => 0,
+        };
+        (
+            file,
+            kind,
+            std::cmp::Reverse(value),
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase(),
+        )
+    }
+}
+#[test]
+fn file_order() {
+    let dir = Path::new(".");
+    assert!(Order::Name.key(&dir.join("src")) < Order::Name.key(&dir.join("Cargo.toml")));
+    assert!(Order::Size.key(&dir.join("README.md")) < Order::Size.key(&dir.join("Cargo.toml")));
+    assert!(Order::Kind.key(Path::new("z.JPG")) < Order::Kind.key(Path::new("a.png")));
+}
 impl Tab {
+    unsafe fn view_photo(&self, win: Widget, p: &Path) {
+        let query = CStr::from_ptr(gtk_entry_get_text(self.entry))
+            .to_string_lossy()
+            .into_owned();
+        photos::show(win, &self.paths, p, &query);
+    }
     unsafe fn selected(&self) -> Option<PathBuf> {
         let mut ptr = null_mut();
         if self.list {
@@ -373,15 +435,7 @@ impl Tab {
         };
         let overflow = items.len() > 5000;
         items.truncate(5000);
-        items.sort_by_cached_key(|p| {
-            (
-                !p.is_dir(),
-                p.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase(),
-            )
-        });
+        items.sort_by_cached_key(|p| self.order.key(p));
         gtk_entry_set_text(self.entry, s("").as_ptr());
         self.paths = items;
         gtk_list_store_clear(self.model);
@@ -655,6 +709,7 @@ unsafe fn tab(b: *mut Browser, folder: PathBuf) {
         forward: vec![],
         paths: vec![],
         hidden: false,
+        order: Order::Name,
         favorites: false,
     };
     t.load(n);
@@ -671,7 +726,11 @@ unsafe extern "C" fn activated(view: Widget, tree: Widget, data: Widget) {
             .and_then(|i| t.paths.get(i))
             .cloned()
         {
-            t.go(b.book, p);
+            if photos::supported(&p) && p.is_file() {
+                t.view_photo(b.win, &p);
+            } else {
+                t.go(b.book, p);
+            }
         }
     }
 }
@@ -874,13 +933,25 @@ unsafe extern "C" fn action(_: Widget, data: Widget) {
                 if p.is_dir() {
                     t.go(n, p)
                 } else {
-                    dialogs::preview(win, &p)
+                    if photos::supported(&p) {
+                        t.view_photo(win, &p)
+                    } else {
+                        dialogs::preview(win, &p)
+                    }
                 }
             }
         }
         "hidden" => {
             t.hidden = !t.hidden;
             t.load(n)
+        }
+        "sort" => {
+            if let Some(order) = dialogs::sort_order(win, t.order) {
+                let query = CStr::from_ptr(gtk_entry_get_text(t.entry)).to_owned();
+                t.order = order;
+                t.load(n);
+                gtk_entry_set_text(t.entry, query.as_ptr());
+            }
         }
         "refresh" => t.load(n),
         "home" => t.go(n, home()),
@@ -1056,6 +1127,13 @@ pub unsafe fn run() {
         ("next", "Вперёд", "go-next-symbolic", 0xff53, 8),
         ("up", "Выше", "go-up-symbolic", 0xff52, 8),
         ("layout", "Список или значки", "view-list-symbolic", 49, 4),
+        (
+            "sort",
+            "Сортировка · Ctrl+2",
+            "view-sort-ascending-symbolic",
+            50,
+            4,
+        ),
         ("refresh", "Обновить", "view-refresh-symbolic", 0xffc2, 0),
         ("tag", "Цветная метка", "starred-symbolic", 100, 4),
         ("new", "Новая вкладка", "tab-new-symbolic", 116, 4),

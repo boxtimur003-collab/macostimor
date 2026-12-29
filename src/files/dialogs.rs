@@ -143,6 +143,24 @@ pub(super) unsafe fn ask(
     gtk_widget_destroy(d);
     result
 }
+pub(super) unsafe fn sort_order(win: Widget, current: Order) -> Option<Order> {
+    let (d, body) = dialog(win, "Сортировка");
+    message(
+        body,
+        "Папки всегда идут первыми. Порядок действует в этой вкладке.",
+    );
+    let options = [Order::Name, Order::Recent, Order::Size, Order::Kind];
+    for (i, item) in options.iter().enumerate() {
+        let b = gtk_dialog_add_button(d, s(item.title()).as_ptr(), i as i32);
+        if *item == current {
+            gtk_widget_set_name(b, s("pill-on").as_ptr());
+        }
+    }
+    gtk_widget_show_all(d);
+    let id = gtk_dialog_run(d);
+    gtk_widget_destroy(d);
+    options.get(id as usize).copied()
+}
 struct Progress {
     dialog: Widget,
     bar: Widget,

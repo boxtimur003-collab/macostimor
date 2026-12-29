@@ -140,6 +140,7 @@ pub(super) unsafe fn path(t: &Tab, overflow: bool) {
         }
         value
     };
+    let title = format!("{}    ·    {}", title, t.order.title());
     gtk_label_set_text(t.location, s(&title).as_ptr());
     gtk_widget_set_tooltip_text(t.location, s(&t.dir.to_string_lossy()).as_ptr());
     count(t.filter, t.status);

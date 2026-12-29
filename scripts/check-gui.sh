@@ -62,6 +62,21 @@ kill "$pid"
 wait "$pid" || true
 mkdir -p "$HOME/Documents" "$HOME/Downloads" "$HOME/Pictures"
 printf 'Timor OS\n' >"$HOME/Timor-test.txt"
+phase=photos
+echo "GUI test $phase"
+cp /usr/share/backgrounds/timor/small-day.png "$HOME/Pictures/01.png"
+cp /usr/share/backgrounds/timor/small-night.png "$HOME/Pictures/02.png"
+timor-center --photos "$HOME/Pictures/01.png" &
+pid=$!
+photo_id=$(timeout 12s xdotool search --sync --onlyvisible --name '^Фотографии · 01[.]png$' | head -n 1)
+test -n "$photo_id"
+xdotool windowfocus --sync "$photo_id"
+xdotool key --clearmodifiers Page_Down
+timeout 8s xdotool search --sync --onlyvisible --name '^Фотографии · 02[.]png$' >/dev/null
+sleep .35
+python3 scripts/capture.py photos
+xdotool key --clearmodifiers Escape
+wait "$pid"
 phase=files
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --files &

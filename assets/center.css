@@ -68,3 +68,7 @@
 #system-window treeview.view:selected {background:@timor_accent;color:white;}
 #system-window notebook {border:none;background:@theme_bg_color;}
 #system-window notebook tab {font:12px Inter;min-height:22px;padding:2px 10px;}
+
+#photo-canvas { background: #17181b; border: 0; }
+#photo-info { padding: 10px 12px; font: 13px Inter; color: alpha(@theme_fg_color,.8); }
+#photo-viewer button { border-radius: 9px; padding: 5px 10px; }

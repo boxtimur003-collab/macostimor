@@ -136,6 +136,10 @@ with tempfile.TemporaryDirectory() as work:
     assert mime['inode/directory'] == 'timor-files.desktop;'
     assert all('Celluloid.desktop;' in value for k, value in mime.items() if k.startswith('video/'))
     assert 'video/mp4' in mime
+    photos = section(stage/'usr/share/applications/timor-photos.desktop', 'Desktop Entry')
+    assert photos['Exec'] == 'timor-center --photos %f'
+    for fmt in ['image/jpeg','image/png','image/bmp']:
+        assert mime[fmt] == 'timor-photos.desktop;' and fmt in photos['MimeType'].split(';')
     for mode in ('Light','Dark'):
         folder = stage / ('usr/share/themes/Timor-'+mode+'/xfwm4')
         assert len(list(folder.glob('*.xpm'))) == 40
