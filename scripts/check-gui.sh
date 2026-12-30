@@ -51,6 +51,29 @@ for i in {1..20};do
 done
 if kill -0 "$cards" 2>/dev/null; then echo "Widgets did not stop after hiding" >&2; exit 1; fi
 wait "$cards"
+phase=controls
+echo "GUI test $phase"
+for key in panel-radio panel-focus panel-power panel-media; do
+    test "$(timor-setting get "$key")" = true
+    timor-setting set "$key" false
+    test "$(timor-setting get "$key")" = false
+    timor-setting set "$key" true
+done
+if timor-setting set panel-media invalid; then exit 1; fi
+timor-setting set panel-media false
+timor-center --control &
+pid=$!
+panel=$(timeout 12s xdotool search --sync --onlyvisible --name '^Пункт управления$' | head -n 1)
+test -n "$panel"
+xdotool windowfocus --sync "$panel"
+sleep .45
+xdotool key --clearmodifiers F5
+sleep .45
+kill -0 "$pid"
+python3 scripts/capture.py controls
+xdotool key --clearmodifiers Escape
+wait "$pid"
+timor-setting set panel-media true
 phase=power
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --power &

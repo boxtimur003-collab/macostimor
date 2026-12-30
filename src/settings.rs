@@ -224,7 +224,7 @@ pub(super) unsafe fn header(win: Widget, parent: Widget, width: i32) -> Widget {
     gtk_window_set_titlebar(win, parent);
     right
 }
-unsafe fn scroll(child: Widget) -> Widget {
+pub(super) unsafe fn scroll(child: Widget) -> Widget {
     let w = gtk_scrolled_window_new(null_mut(), null_mut());
     gtk_scrolled_window_set_policy(w, 2, 1);
     gtk_container_add(w, child);
@@ -561,7 +561,9 @@ pub(super) unsafe fn fill(win: Widget) {
         label(line, "Раздел настроек  ›", "description");
         add(section_hits, hit, false);
         g_signal_connect_data(hit, s("clicked").as_ptr(), open_section, b, None, 0);
-        search.sections.push((section.0, hit, b));
+        search
+            .sections
+            .push((preferences::search_terms(i, section.0), hit, b));
         let page = named_box("page", 1, 8);
         gtk_container_set_border_width(page, 18);
         gtk_stack_add_titled(

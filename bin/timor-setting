@@ -24,6 +24,16 @@ case "$key" in
 esac
 [[ $action == get || $action == set ]] || exit 2
 case "$key" in
+  panel-radio|panel-focus|panel-power|panel-media)
+    if [[ $action == get ]]; then
+        if [[ -f "$cfg/$key" && $(cat "$cfg/$key") == false ]]; then echo false; else echo true; fi
+    else
+        allowed true false
+        mkdir -p "$cfg"
+        tmp=$(mktemp "$cfg/.$key.XXXXXXXX")
+        printf '%s\n' "$value" >"$tmp"
+        mv -f -- "$tmp" "$cfg/$key"
+    fi;;
   wifi)
     if [[ $action == get ]]; then
         st=$(nmcli radio wifi)

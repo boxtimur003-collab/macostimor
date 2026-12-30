@@ -36,15 +36,17 @@ extern "C" {
     fn g_timeout_add(ms: u32, cb: unsafe extern "C" fn(Widget) -> i32, data: Widget) -> u32;
     fn g_source_remove(id: u32) -> i32;
 }
-fn output(cmd: &str, args: &[&str]) -> String {
-    Command::new(cmd)
-        .args(args)
-        .env("LC_ALL", "C")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .unwrap_or_default()
+fn visible(key: &str) -> bool {
+    std::fs::read_to_string(layout::dir().join(key))
+        .map(|v| v.trim() != "false")
+        .unwrap_or(true)
+}
+unsafe extern "C" fn refresh(_: Widget, data: Widget) {
+    let rows = &*data.cast::<Vec<(usize, Widget)>>();
+    preferences::visit(rows, false);
+}
+unsafe extern "C" fn drop_rows(data: Widget, _: Widget) {
+    drop(Box::from_raw(data.cast::<Vec<(usize, Widget)>>()));
 }
 struct Slider {
     light: bool,
@@ -114,6 +116,14 @@ unsafe extern "C" fn run_action(_: Widget, data: Widget) {
     let command = CStr::from_ptr(data.cast()).to_string_lossy();
     let mut parts = command.split_whitespace();
     if let Some(cmd) = parts.next() {
+        if cmd == "playerctl" {
+            if let Ok(mut child) = Command::new(cmd).args(parts).spawn() {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            return;
+        }
         let _ = Command::new(cmd).args(parts).spawn();
     }
     gtk_main_quit();
@@ -152,87 +162,75 @@ pub unsafe fn run() {
     gtk_window_set_title(win, s("Пункт управления").as_ptr());
     gtk_window_move(
         win,
-        (gdk_screen_get_width(gdk_screen_get_default()) - 400).max(0),
+        (gdk_screen_get_width(gdk_screen_get_default()) - 410).max(0),
         42,
     );
     let col = gtk_box_new(1, 11);
     gtk_widget_set_name(col, s("quick").as_ptr());
     settings::transparent(win);
     gtk_container_set_border_width(col, 17);
-    gtk_container_add(win, col);
-    gtk_widget_set_size_request(col, 360, -1);
+    let sc = settings::scroll(col);
+    gtk_container_add(win, sc);
+    gtk_window_set_default_size(
+        win,
+        394,
+        (gdk_screen_get_height(gdk_screen_get_default()) - 100).clamp(280, 620),
+    );
+    gtk_widget_set_size_request(col, 350, -1);
     let row = gtk_box_new(0, 8);
     add(col, row, false);
     let title = gtk_label_new(s("Пункт управления").as_ptr());
     gtk_widget_set_name(title, s("heading").as_ptr());
     gtk_label_set_xalign(title, 0.0);
     add(row, title, true);
+    let reload = gtk_button_new_with_label(s("Обновить").as_ptr());
+    gtk_widget_set_tooltip_text(reload, s("Обновить показания · F5").as_ptr());
+    add(row, reload, false);
     let x = gtk_button_new_with_label(s("×").as_ptr());
     add(row, x, false);
     g_signal_connect_data(x, s("clicked").as_ptr(), close, null_mut(), None, 0);
     let ag = gtk_accel_group_new();
     gtk_window_add_accel_group(win, ag);
     gtk_widget_add_accelerator(x, s("clicked").as_ptr(), ag, 0xff1b, 0, 1);
+    gtk_widget_add_accelerator(reload, s("clicked").as_ptr(), ag, 0xffc2, 0, 1);
     g_object_unref(ag);
-    let wifi = if output("nmcli", &["radio", "wifi"]) == "enabled" {
-        "Wi-Fi   •  вкл."
-    } else {
-        "Wi-Fi   •  выкл."
-    };
-    let dnd = if output(
-        "xfconf-query",
-        &["-c", "xfce4-notifyd", "-p", "/do-not-disturb"],
-    ) == "true"
-    {
-        "Уведомления вкл."
-    } else {
-        "Не беспокоить"
-    };
-    actions(
-        col,
-        &[
-            (wifi, "timor-action wifi"),
-            ("Bluetooth", "blueman-manager"),
-        ],
-    );
-    actions(
-        col,
-        &[
-            (dnd, "timor-action focus"),
-            ("Тёплый свет", "timor-action night"),
-        ],
-    );
-    if let Some(n) = output("brightnessctl", &["-c", "backlight", "-m"])
-        .split(',')
-        .nth(3)
-        .and_then(|v| v.trim_end_matches('%').parse::<f64>().ok())
-    {
-        scale(col, "Яркость", true, n);
+    let mut rows = Vec::new();
+    if visible("panel-radio") {
+        rows.extend(preferences::panel(col, &["wifi", "bt", "connected"]));
     }
-    if let Some(n) = output("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])
-        .split_whitespace()
-        .find_map(|v| v.strip_suffix('%').and_then(|l| l.parse::<f64>().ok()))
-    {
-        scale(col, "Громкость", false, n);
+    if visible("panel-focus") {
+        rows.extend(preferences::panel(col, &["night", "focus"]));
+    }
+    rows.extend(preferences::panel(col, &["brightness", "volume", "mute"]));
+    if visible("panel-power") {
+        rows.extend(preferences::panel(col, &["battery", "profile"]));
+    }
+    if visible("panel-media") {
+        actions(
+            col,
+            &[
+                ("Пред.", "playerctl previous"),
+                ("Пуск / пауза", "playerctl play-pause"),
+                ("След.", "playerctl next"),
+            ],
+        );
     }
     actions(
         col,
         &[
-            ("Пред.", "playerctl previous"),
-            ("Пуск / пауза", "playerctl play-pause"),
-            ("След.", "playerctl next"),
-        ],
-    );
-    actions(
-        col,
-        &[("Профиль", "timor-profile"), ("Виджеты", "timor-widgets")],
-    );
-    actions(
-        col,
-        &[
+            ("Виджеты", "timor-widgets"),
             ("Настройки", "timor-center"),
-            ("Заблокировать", "timor-lock"),
+            ("Блокировка", "timor-lock"),
         ],
+    );
+    preferences::visit(&rows, true);
+    g_signal_connect_data(
+        reload,
+        s("clicked").as_ptr(),
+        refresh,
+        Box::into_raw(Box::new(rows)).cast(),
+        Some(drop_rows),
+        0,
     );
     g_signal_connect_data(win, s("destroy").as_ptr(), close, null_mut(), None, 0);
     gtk_widget_show_all(win);

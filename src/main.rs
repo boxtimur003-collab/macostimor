@@ -529,7 +529,7 @@ struct Search {
     normal: Widget,
     results: Widget,
     empty: Widget,
-    sections: Vec<(&'static str, Widget, Widget)>,
+    sections: Vec<(String, Widget, Widget)>,
     rows: Vec<(&'static Tile, Widget)>,
 }
 
@@ -538,6 +538,27 @@ fn normalized(input: &str) -> String {
         .to_lowercase()
         .replace('ё', "е")
         .replace(['-', '‑'], "")
+}
+fn section_matches(terms: &str, text: &str) -> bool {
+    let q = normalized(text);
+    !q.trim().is_empty() && q.split_whitespace().all(|w| terms.contains(w))
+}
+#[test]
+fn preference_search() {
+    for (n, q) in [
+        (8, "док положение"),
+        (8, "пункт управления"),
+        (5, "яркость"),
+        (10, "громкость"),
+        (11, "Раскладка"),
+        (3, "экономия заряда"),
+    ] {
+        assert!(section_matches(&preferences::search_terms(n, ""), q), "{q}");
+    }
+    assert!(!section_matches(
+        &preferences::search_terms(5, "Дисплеи"),
+        "громкость"
+    ));
 }
 fn matches(tile: &Tile, query: &str) -> bool {
     let haystack = normalized(&format!("{} {} {}", tile.0, tile.1, tile.3.join(" ")));
@@ -556,9 +577,9 @@ unsafe extern "C" fn filter(entry: Widget, data: Widget) {
     let text = query(entry);
     let searching = !text.is_empty();
     let mut found = false;
-    for &(name, button, _) in &ui.sections {
-        let show = searching && normalized(name).contains(&normalized(&text));
-        gtk_widget_set_visible(button, show as c_int);
+    for (name, button, _) in &ui.sections {
+        let show = searching && section_matches(name, &text);
+        gtk_widget_set_visible(*button, show as c_int);
         found |= show;
     }
     for &(tile, button) in &ui.rows {
@@ -582,12 +603,12 @@ unsafe extern "C" fn open_result(entry: Widget, data: Widget) {
         return;
     }
     let ui = &*data.cast::<Search>();
-    if let Some(&(_, _, btn)) = ui
+    if let Some((_, _, btn)) = ui
         .sections
         .iter()
-        .find(|(name, _, _)| normalized(name).contains(&normalized(&text)))
+        .find(|(name, _, _)| section_matches(name, &text))
     {
-        settings::activate_link(btn);
+        settings::activate_link(*btn);
         return;
     }
     if let Some(tile) = PAGES

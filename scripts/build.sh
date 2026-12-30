@@ -57,9 +57,9 @@ test -f chroot.packages.live && cp chroot.packages.live /out/packages.txt
 if [ ! -s /out/packages.txt ]; then
     chroot chroot dpkg-query -W >/out/packages.txt
 fi
-mv "$iso" /out/Timor-OS-0.6.0-amd64.iso
+mv "$iso" /out/Timor-OS-0.7.0-amd64.iso
 cd /out
-sha256sum Timor-OS-0.6.0-amd64.iso >SHA256SUMS.txt
+sha256sum Timor-OS-0.7.0-amd64.iso >SHA256SUMS.txt
 cat SHA256SUMS.txt
 if [[ ${INSTALLER:-false} != true ]]; then
     python3 /source/scripts/usb.py /build/binary /usb "$params"

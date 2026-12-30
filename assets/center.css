@@ -8,6 +8,16 @@
 #setting-row switch slider {min-width:18px;min-height:18px;margin:2px;background:white;border-radius:50%;border:0;box-shadow:0 1px 3px alpha(black,.2);}
 #page expander > title {padding:8px 4px;font:500 13px Inter;}
 #controls-window {background:transparent;box-shadow:none;}
+#quick {background:alpha(@theme_bg_color,.97);border-radius:20px;border:1px solid alpha(@theme_fg_color,.14);}
+#quick #heading {font:600 16px Inter;}
+#quick #group {border-radius:13px;background:alpha(@theme_fg_color,.055);}
+#quick #setting-row {min-height:26px;padding:3px 11px;}
+#quick #title, #quick #value {font:500 13px Inter;}
+#quick #description {font:12px Inter;opacity:.78;}
+#quick > box > button {min-height:26px;padding:3px 8px;border:0;border-radius:10px;font:500 12px Inter;background:alpha(@theme_fg_color,.075);box-shadow:none;}
+#quick > box > button:hover {background:alpha(@theme_fg_color,.14);}
+#quick scale trough {min-height:8px;border-radius:8px;}
+#quick scale highlight {background:@timor_accent;border-radius:8px;}
 #pill, #pill-on {font:500 12px Inter; padding:4px 11px;min-height:20px; border-radius:16px;box-shadow:none;border:0;}
 #pill {background:alpha(@theme_fg_color,.065);}
 #pill:hover {background:alpha(@theme_fg_color,.13);}

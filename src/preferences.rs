@@ -95,6 +95,10 @@ static ITEMS: &[Preference] = &[
         "Рабочие столы",
         &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")],
     ),
+    Preference(8, "panel-radio", "Wi-Fi и Bluetooth", BOOL),
+    Preference(8, "panel-focus", "Фокус и тёплый свет", BOOL),
+    Preference(8, "panel-power", "Аккумулятор и питание", BOOL),
+    Preference(8, "panel-media", "Кнопки плеера", BOOL),
     Preference(9, "focus", "Не беспокоить", BOOL),
     Preference(10, "output", "Вывод звука", &[]),
     Preference(10, "volume", "Громкость", &[]),
@@ -317,7 +321,7 @@ unsafe extern "C" fn complete(p: Widget) -> i32 {
                     quick::scale(w, spec.2, spec.1 == "brightness", level.min(100.));
                     gtk_widget_show_all(w)
                 } else {
-                    label(w, "Недоступно", "description");
+                    label(w, &format!("{}  ·  недоступно", spec.2), "description");
                     gtk_widget_show_all(w)
                 }
             }
@@ -347,7 +351,7 @@ unsafe extern "C" fn complete(p: Widget) -> i32 {
             if t.initial {
                 g_signal_connect_data(w, s("changed").as_ptr(), combo, i as Widget, None, 0);
             }
-            gtk_widget_set_sensitive(w, 1);
+            gtk_widget_set_sensitive(w, (!val.is_empty()) as i32);
         }
     }
     g_object_unref(w);
@@ -378,14 +382,53 @@ unsafe extern "C" fn combo(w: Widget, data: Widget) {
     }
 }
 pub unsafe fn create(page: Widget, n: usize) -> Vec<(usize, Widget)> {
+    let mut result = group(page, |p| p.0 == n && !p.1.starts_with("panel-"));
+    if n == 8 {
+        label(page, "Пункт управления  ·  Win + A", "title");
+        label(
+            page,
+            "Выберите блоки для следующего открытия панели.",
+            "description",
+        );
+        result.extend(group(page, |p| p.1.starts_with("panel-")));
+    }
+    result
+}
+pub(super) fn search_terms(n: usize, title: &str) -> String {
+    let mut words = title.to_owned();
+    for pref in ITEMS.iter().filter(|p| p.0 == n) {
+        words.push(' ');
+        words.push_str(pref.2);
+        if pref.3 != BOOL {
+            for (_, choice) in pref.3 {
+                words.push(' ');
+                words.push_str(choice);
+            }
+        }
+    }
+    words.push_str(match n {
+        3 => " батарея энергосбережение",
+        5 => " экран монитор масштаб подсветка ночной режим",
+        8 => " пункт управления панель центр управления док",
+        9 => " фокус тишина",
+        10 => " динамики наушники аудио",
+        11 => " язык раскладка",
+        _ => "",
+    });
+    normalized(&words)
+}
+pub(super) unsafe fn panel(page: Widget, keys: &[&str]) -> Vec<(usize, Widget)> {
+    group(page, |p| keys.contains(&p.1))
+}
+unsafe fn group(page: Widget, include: impl Fn(&Preference) -> bool) -> Vec<(usize, Widget)> {
     let mut items = Vec::new();
-    if !ITEMS.iter().any(|item| item.0 == n) {
+    if !ITEMS.iter().any(&include) {
         return items;
     }
     let group = gtk_box_new(1, 0);
     gtk_widget_set_name(group, s("group").as_ptr());
     add(page, group, false);
-    for (i, pref) in ITEMS.iter().enumerate().filter(|(_, v)| v.0 == n) {
+    for (i, pref) in ITEMS.iter().enumerate().filter(|(_, v)| include(v)) {
         let line = gtk_box_new(0, 12);
         gtk_widget_set_name(line, s("setting-row").as_ptr());
         add(group, line, false);
