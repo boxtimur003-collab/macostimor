@@ -216,9 +216,10 @@ fn supervise(latest: Latest, rx: Receiver<Event>, tx: Sender<Event>, quiet: bool
     let mut source = None::<String>;
     let mut active = true;
     let mut refresh = true;
+    let mut failed = false;
     loop {
-        let mut failed = false;
         if active && refresh {
+            failed = false;
             if watch.as_mut().is_some_and(Pipe::ended) {
                 watch = None;
             }
@@ -252,6 +253,7 @@ fn supervise(latest: Latest, rx: Receiver<Event>, tx: Sender<Event>, quiet: bool
             }
         }
         if !active {
+            failed = false;
             drop(pipe.take());
             drop(watch.take());
             source = None;

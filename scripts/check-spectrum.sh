@@ -35,8 +35,40 @@ python3 scripts/capture.py spectrum-idle
 pacat --playback --device=timor_ci --raw --rate=24000 --channels=1 --format=s16le --latency-msec=100 </dev/urandom &
 noise=$!
 wait_for_stream 1
-sleep .75
-python3 scripts/capture.py spectrum-bars
+# Opening a monitor does not mean the virtual sink has drained its initial
+# silence. Wait for a visible response in the drawing area, with a deadline.
+if ! python3 - <<'PY'
+import os, time, gi
+from pathlib import Path
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk, GdkPixbuf
+Gtk.init([])
+root = Gdk.get_default_root_window()
+dest = Path(os.environ["XDG_RUNTIME_DIR"]) / "screens"
+w, h = root.get_width(), root.get_height()
+x, y = w//2-290, h//2-140
+idle = GdkPixbuf.Pixbuf.new_from_file(str(dest/"spectrum-idle.png"))
+before = idle.new_subpixbuf(x,y,580,280).copy().get_pixels()
+start = time.monotonic()
+while time.monotonic() - start < 9:
+    time.sleep(.2)
+    image = Gdk.pixbuf_get_from_window(root,0,0,w,h)
+    after = image.new_subpixbuf(x,y,580,280).copy().get_pixels()
+    changes = sum(abs(i-j)>22 for i,j in zip(before,after))
+    if changes > 3500:
+        print("Spectrum first visible response (s)", round(time.monotonic()-start,2))
+        image.savev(str(dest/"spectrum-bars.png"),"png",[],[])
+        break
+else:
+    raise RuntimeError(f"No response to active playback, changed channels: {changes}")
+PY
+then
+    xdotool getwindowgeometry "$window"
+    pactl list sink-inputs
+    pactl list source-outputs
+    exit 1
+fi
 xdotool key --clearmodifiers 1
 sleep .25
 python3 scripts/capture.py spectrum-orbit
