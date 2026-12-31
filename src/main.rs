@@ -14,6 +14,7 @@ mod recovery;
 mod settings;
 mod silk;
 mod snapshot;
+mod spectrum;
 mod store;
 mod widgets;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -253,6 +254,12 @@ static PAGES: &[Page] = &[
                 "Раскладки и сочетания",
                 "input-keyboard",
                 &["xfce4-keyboard-settings"],
+            ),
+            Tile(
+                "Визуализатор",
+                "Музыка и спектр  ·  Win + J",
+                "timor-spectrum",
+                &["timor-center", "--spectrum"],
             ),
             Tile(
                 "Мышь",
@@ -716,6 +723,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("--spectrum") => unsafe { spectrum::run() },
         Some("--store") => unsafe { store::run(false) },
         Some("--updates") => unsafe { store::run(true) },
         Some("--files") => unsafe { files::run() },

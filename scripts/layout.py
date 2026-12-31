@@ -200,6 +200,8 @@ ExecStart=/usr/local/bin/timor-center --desktop-widgets
 Restart=on-failure
 RestartSec=3s
 """)
+asset('timor-spectrum.svg','usr/share/icons/hicolor/scalable/apps/timor-spectrum.svg')
+write('usr/share/applications/timor-spectrum.desktop',desktop('Визуализатор','timor-center --spectrum','timor-spectrum'))
 write('usr/share/applications/timor-updates.desktop',desktop('Обновления','timor-center --updates','system-software-update'))
 write('usr/share/applications/timor-widgets.desktop',desktop('Виджеты рабочего стола','timor-widgets','preferences-desktop'))
 write('usr/share/applications/timor-restore.desktop',desktop('Установка и восстановление','timor-restore','drive-harddisk'))

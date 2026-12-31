@@ -210,8 +210,9 @@ pub unsafe fn run() {
             col,
             &[
                 ("Пред.", "playerctl previous"),
-                ("Пуск / пауза", "playerctl play-pause"),
+                ("▶ / Ⅱ", "playerctl play-pause"),
                 ("След.", "playerctl next"),
+                ("Спектр", "timor-center --spectrum"),
             ],
         );
     }

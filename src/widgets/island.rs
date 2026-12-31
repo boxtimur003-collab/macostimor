@@ -117,7 +117,7 @@ pub(super) unsafe fn sync(a: &mut Runtime, force: bool) {
         (island.win, island.picture) = window(NUM);
         gtk_widget_set_tooltip_text(
             island.win,
-            s("Открыть плеер  ·  Правая кнопка — виджеты").as_ptr(),
+            s("Часы — плеер  ·  Полосы — визуализатор  ·  Правая кнопка — виджеты").as_ptr(),
         );
     }
     let expired = island.expanded && now() >= island.until;
@@ -153,7 +153,11 @@ pub(super) unsafe extern "C" fn click(win: Widget, e: Widget, _: Widget) -> i32 
     let (x, y) = (px - u, py - v);
     APP.with(|cell| {
         let mut a = cell.borrow_mut();
-        if !a.island.expanded || y < 32 {
+        let width = if a.island.expanded { OPEN } else { MINI };
+        if y < 32 && x >= width - 43 {
+            launch("timor-center", &["--spectrum"]);
+            a.island.expanded = false;
+        } else if !a.island.expanded || y < 32 {
             a.island.expanded = !a.island.expanded;
         } else if a.reading.track.is_empty() {
             launch("celluloid", &[]);

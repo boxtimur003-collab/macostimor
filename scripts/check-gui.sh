@@ -61,6 +61,9 @@ for i in {1..20};do
 done
 if kill -0 "$cards" 2>/dev/null; then echo "Widgets did not stop after hiding" >&2; exit 1; fi
 wait "$cards"
+phase=spectrum
+echo "GUI test $phase"
+bash scripts/check-spectrum.sh
 phase=controls
 echo "GUI test $phase"
 for key in panel-radio panel-focus panel-power panel-media; do

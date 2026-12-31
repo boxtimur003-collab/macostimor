@@ -92,3 +92,10 @@
 }
 #system-window #recovery-surface #pill-on:disabled {background:alpha(@theme_fg_color,.06);color:alpha(@theme_fg_color,.45);}
 #install-warning {background:alpha(#ed9727,.16); border-radius:12px; padding:14px 16px;}
+#system-window #spectrum-bar {
+  padding:12px 15px; background:#0b0e1b; border-radius:0 0 15px 15px; border-top:1px solid alpha(white,.07);
+}
+#spectrum-bar button {font:500 13px Inter; padding:6px 11px; min-height:20px; min-width:35px; border:none; border-radius:16px; box-shadow:none; text-shadow:none;}
+#spectrum-bar #spectrum-choice {background:transparent; color:#b5bfd2;}
+#spectrum-bar #spectrum-choice:hover {background:alpha(white,.1);color:white;}
+#spectrum-bar #spectrum-on {background:#29334a; color:white;}
