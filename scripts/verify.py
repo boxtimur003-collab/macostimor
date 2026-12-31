@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory() as work:
     assert (cfg/'gtk-4.0/gtk.css').exists()
     assert 'timor-center --widgets' in read(stage/'usr/local/bin/timor-widgets')
     assert 'timor-widgets' in read(stage/'usr/local/bin/timor-session')
-    assert (cfg/'timor/widgets').read_text().splitlines()[0]=='1 0 1'
+    assert (cfg/'timor/widgets').read_text().splitlines()[0]=='1 3 1'
     assert (stage/'usr/share/xfce4/helpers/timor-files.desktop').exists()
     for theme in ('launcher.rasi', 'search.rasi'):
         assert read(stage/'usr/share/timor'/theme) == read(ROOT/'assets'/theme)
@@ -140,6 +140,7 @@ with tempfile.TemporaryDirectory() as work:
         assert section(stage/f'usr/share/applications/timor-{app}.desktop','Desktop Entry')['Exec'] == f'timor-center --{app}'
     for cmd in ('timor-package','timor-install','timor-restore'):
         assert (stage/'usr/local/bin'/cmd).is_file()
+    assert 'tile_left_key' in read(stage/'usr/local/bin/timor-session')
     assert '<Super>r' in read(stage/'usr/local/bin/timor-session')
     assert section(stage/'usr/share/applications/timor-restore.desktop','Desktop Entry')['Exec']=='timor-restore'
     assert '<Super>u' in read(stage/'usr/local/bin/timor-session')

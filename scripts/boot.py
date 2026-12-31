@@ -10,6 +10,11 @@ def colorful_desktop(im):
     small=im.convert("RGB").resize((128,80))
     pixels=list(small.getdata())
     colors={(r//12,g//12,b//12) for r,g,b in pixels}
+    # The northern lights preset has a teal sky and a dark blue shoreline.
+    sky=sum(g>110 and g>r+38 and b>r+50 for r,g,b in pixels[:4608])
+    coast=sum(b>r+18 and g<88 and b<148 for r,g,b in pixels[5120:])
+    if len(colors)>65 and sky>175 and coast>750:
+        return True
     neutral=sum(100<r<240 and 8<r-b<75 and r>=g>=b for r,g,b in pixels)
     if len(colors)>36 and neutral>1000 and sum(b>r+6 for r,g,b in pixels)>250:
         return True

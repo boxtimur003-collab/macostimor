@@ -48,8 +48,20 @@ if [[ ! -e "$cfg/ready-v3" ]]; then
     gsettings set "$dock" hide-mode intelligent
     gsettings set "$dock" show-dock-item false
     printf 'light\n' >"$cfg/theme"
-    printf 'auto\n' >"$cfg/wall"
+    printf 'night\n' >"$cfg/wall"
     touch "$cfg/ready-v3"
+fi
+if [[ ! -e "$cfg/window-layout-v1" ]];then
+    # Preserve shortcuts explicitly chosen in an existing Xfce profile.
+    for pair in 'Left tile_left_key' 'Right tile_right_key' 'Up maximize_window_key' 'Down hide_window_key';do
+        read -r direction action <<< "$pair"
+        key="/xfwm4/custom/<Super>$direction"
+        if ! xfconf-query -c xfce4-keyboard-shortcuts -p "$key" >/dev/null 2>&1 &&
+           ! xfconf-query -c xfce4-keyboard-shortcuts -p "/commands/custom/<Super>$direction" >/dev/null 2>&1;then
+            xfconf-query -c xfce4-keyboard-shortcuts -p "$key" -n -t string -s "$action"
+        fi
+    done
+    touch "$cfg/window-layout-v1"
 fi
 if [[ -f "$cfg/keyboard" ]];then timor-setting set keyboard "$(cat "$cfg/keyboard")";fi
 for n in {1..24}; do
@@ -62,6 +74,11 @@ if [[ $mode == auto ]]; then
     timor-look resume
 else timor-look "$mode"; fi
 [[ -s "$cfg/active" ]] || timor-look light
+wall=$(cat "$cfg/wall" 2>/dev/null || echo auto)
+case "$wall" in
+    silk|prism|day|night) timor-look "$wall";;
+    /*) [[ ! -f "$wall" ]] || timor-look custom "$wall";;
+esac
 systemctl --user start timor-theme.timer
 if [[ -s "$cfg/widgets" ]]; then systemctl --user start timor-widgets.service; fi
 if [[ $(cat "$cfg/effects" 2>/dev/null) == glass ]];then timor-effects glass;fi

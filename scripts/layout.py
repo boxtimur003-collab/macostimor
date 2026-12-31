@@ -191,7 +191,7 @@ asset('mimeapps.list',SKEL+'mimeapps.list')
 for filename in ('timor.script','timor.plymouth','line.svg'):
     asset(filename,'usr/share/plymouth/themes/timor/'+filename)
 # Initial anchors are resolved to primary-screen coordinates on first login.
-write(SKEL+'timor/widgets', '1 0 1\n0 9999 9999\n1 9999 9999\n2 9999 9999\n3 9999 9999')
+write(SKEL+'timor/widgets', '1 3 1\n0 9999 9999\n1 9999 9999\n2 9999 9999\n3 9999 9999\n6 9999 9999')
 write('etc/systemd/user/timor-widgets.service',"""[Unit]
 Description=Desktop widgets
 PartOf=graphical-session.target

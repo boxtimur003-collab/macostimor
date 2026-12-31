@@ -7,7 +7,7 @@ pub const NAMES: [&str; 7] = [
     "Часы",
     "Аккумулятор",
     "Процессор",
-    "Дата",
+    "Календарь",
 ];
 pub const NUM: usize = NAMES.len();
 pub const SIZES: [i32; 3] = [148, 182, 208];
@@ -17,6 +17,7 @@ pub struct Layout {
     pub size: usize,
     pub mode: usize,
     pub visible: bool,
+    pub island: bool,
     pub pos: [Option<(i32, i32)>; NUM],
 }
 impl Default for Layout {
@@ -25,6 +26,7 @@ impl Default for Layout {
             size: 1,
             mode: 0,
             visible: true,
+            island: true,
             pos: [None; NUM],
         }
     }
@@ -34,7 +36,7 @@ pub fn dir() -> PathBuf {
 }
 impl Layout {
     pub fn active(&self) -> bool {
-        self.visible && self.pos.iter().any(Option::is_some)
+        self.visible && (self.island || self.pos.iter().any(Option::is_some))
     }
     pub fn load() -> Self {
         Self::decode(&fs::read_to_string(dir().join("widgets")).unwrap_or_default())
@@ -48,9 +50,13 @@ impl Layout {
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap_or_default()
         };
-        if let [size @ 0..=2, mode @ 0..=2, show @ 0..=1] =
-            vals(lines.next().unwrap_or("")).as_slice()
-        {
+        let header = vals(lines.next().unwrap_or(""));
+        if let [size @ 0..=2, mode @ 0..=3, show @ 0..=1, options @ ..] = header.as_slice() {
+            v.island = match options {
+                [] => true,
+                [0] => false,
+                _ => return v,
+            };
             v.size = *size as usize;
             v.mode = *mode as usize;
             v.visible = *show == 1
@@ -67,7 +73,13 @@ impl Layout {
         v
     }
     pub(crate) fn encode(&self) -> String {
-        let mut raw = format!("{} {} {}\n", self.size, self.mode, self.visible as u8);
+        let mut raw = format!(
+            "{} {} {}{}\n",
+            self.size,
+            self.mode,
+            self.visible as u8,
+            if self.island { "" } else { " 0" }
+        );
         for (n, item) in self.pos.iter().enumerate() {
             if let Some((x, y)) = item {
                 raw.push_str(&format!("{n} {x} {y}\n"))
@@ -135,6 +147,7 @@ impl Layout {
             let default = match i {
                 2 => (16, 16 + step),
                 3 => (w - width - 16, 16),
+                6 => (w - width - 16, 16 + step),
                 1 => (16 + step, 16),
                 _ => (16, 16),
             };
@@ -246,6 +259,13 @@ mod tests {
             Layout::decode("1 0 1\n10 0 0\n2 -1 10001"),
             Layout::default()
         )
+    }
+    #[test]
+    fn island_and_glass_roundtrip() {
+        let v = Layout::decode("1 3 1 0\n3 10000 0\n");
+        assert!(!v.island && v.mode == 3);
+        assert_eq!(Layout::decode(&v.encode()), v);
+        assert!(Layout::decode("1 0 1").island);
     }
     #[test]
     fn default_positions() {

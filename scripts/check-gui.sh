@@ -25,15 +25,25 @@ kill "$pid"
 wait "$pid" || true
 # Exercise the exact GTK gallery, including SVG rendering at desktop size.
 mkdir -p "$HOME/.config/timor"
-printf '1 0 1\n0 0 0\n1 2500 0\n2 0 5200\n3 10000 0\n' >"$HOME/.config/timor/widgets"
+printf '1 3 1\n0 0 0\n1 2500 0\n2 0 5200\n3 10000 0\n6 10000 4200\n' >"$HOME/.config/timor/widgets"
 phase=desktop-widgets
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --desktop-widgets &
 cards=$!
 timeout 12s xdotool search --sync --onlyvisible --name 'Виджет · Часы' >/dev/null
 sleep .5
-test "$(xdotool search --onlyvisible --name 'Виджет · ' | wc -l)" -eq 4
+test "$(xdotool search --onlyvisible --name 'Виджет · ' | wc -l)" -eq 5
 python3 scripts/capture.py desktop-widgets
+island=$(timeout 10s xdotool search --sync --onlyvisible --name '^Медиаостровок$' | head -n 1)
+xdotool getwindowgeometry --shell "$island" | grep -qx 'WIDTH=180'
+xdotool mousemove --window "$island" 80 14 click 1
+sleep .5
+xdotool getwindowgeometry --shell "$island" | grep -qx 'WIDTH=332'
+python3 scripts/capture.py island
+xdotool mousemove --window "$island" 90 14 click 1
+sleep .5
+xdotool getwindowgeometry --shell "$island" | grep -qx 'WIDTH=180'
+echo 'Island opened and collapsed'
 phase=gallery
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --widgets &
@@ -44,7 +54,7 @@ python3 scripts/capture.py gallery
 kill "$pid"
 wait "$pid" || true
 # A hidden layout must stop the background process, without losing the layout.
-sed -i '1s/1 0 1/1 0 0/' "$HOME/.config/timor/widgets"
+sed -i '1s/1 3 1/1 3 0/' "$HOME/.config/timor/widgets"
 for i in {1..20};do
     kill -0 "$cards" 2>/dev/null || break
     sleep .2

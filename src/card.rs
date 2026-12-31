@@ -2,6 +2,7 @@
 use std::f64::consts::TAU;
 use std::fmt::Write;
 pub struct Reading {
+    pub year: u32,
     pub hour: u32,
     pub minute: u32,
     pub weekday: usize,
@@ -22,6 +23,7 @@ pub struct Reading {
 impl Default for Reading {
     fn default() -> Self {
         Self {
+            year: 2026,
             hour: 17,
             minute: 57,
             weekday: 4,
@@ -48,7 +50,7 @@ fn timestamp(v: u64) -> String {
         format!("{}:{:02}", v / 60, v % 60)
     }
 }
-fn escape(t: &str, n: usize) -> String {
+pub(crate) fn escape(t: &str, n: usize) -> String {
     let mut it = t.chars().filter(|ch| !ch.is_control());
     let mut text = it.by_ref().take(n).collect::<String>();
     if it.next().is_some() {
@@ -62,10 +64,27 @@ fn point(r: f64, t: f64) -> (f64, f64) {
     let a = t * TAU;
     (100. + a.sin() * r, 100. - a.cos() * r)
 }
-pub fn card(i: usize, size: i32, dark: bool, m: &Reading) -> String {
+fn month_days(year: u32, month: usize) -> usize {
+    match month {
+        1 if year % 400 == 0 || (year % 4 == 0 && year % 100 != 0) => 29,
+        1 => 28,
+        3 | 5 | 8 | 10 => 30,
+        _ => 31,
+    }
+}
+#[test]
+fn months() {
+    assert_eq!(month_days(2000, 1), 29);
+    assert_eq!(month_days(2100, 1), 28);
+    assert_eq!(month_days(2026, 11), 31);
+}
+pub fn card(i: usize, size: i32, dark: bool, glass: bool, m: &Reading) -> String {
+    let opacity = if glass { ".66" } else { ".94" };
     let width = if i == 2 { size * 2 + 12 } else { size };
     let w = 200. * width as f64 / size as f64;
-    let (bg, low, fg, accent, line) = if dark {
+    let (bg, low, fg, accent, line) = if glass {
+        ("#17253a", "#070f21", "#ffffff", "#66f1d0", "#ffffff")
+    } else if dark {
         ("#253146", "#101620", "#ffffff", "#6de9cd", "#ffffff")
     } else {
         ("#ffffff", "#e9edf4", "#19202b", "#007366", "#152d50")
@@ -74,7 +93,7 @@ pub fn card(i: usize, size: i32, dark: bool, m: &Reading) -> String {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{size}" viewBox="0 0 {w} 200">
  <defs><linearGradient id="glass" x1="0" x2="0.35" y2="1"><stop stop-color="{bg}"/><stop offset="1" stop-color="{low}"/></linearGradient>
  <linearGradient id="music" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#ff9165"/><stop offset=".55" stop-color="#ef4867"/><stop offset="1" stop-color="#a82073"/></linearGradient></defs>
- <rect x="1" y="1" width="{}" height="198" rx="26" fill="url(#glass)" fill-opacity=".92" stroke="white" stroke-opacity=".3"/>
+ <rect x="1" y="1" width="{}" height="198" rx="22" fill="url(#glass)" fill-opacity="{opacity}" stroke="white" stroke-opacity=".26" stroke-width="1.3"/>
  <g font-family="Inter, sans-serif" fill="{fg}" text-anchor="middle">"##,
         w - 2.
     );
@@ -138,10 +157,17 @@ pub fn card(i: usize, size: i32, dark: bool, m: &Reading) -> String {
             }
         }
         2 => {
-            b.push_str(
-                r##"<rect x="20" y="20" width="106" height="106" rx="18" fill="url(#music)"/>
+            if glass {
+                b.push_str(r##"<rect x="20" y="20" width="106" height="106" rx="14" fill="#ffffff" fill-opacity=".06" stroke="white" stroke-opacity=".17"/>
+                <circle cx="73" cy="73" r="44" fill="#101426" stroke="#50627e"/>
+                <g fill="none" stroke="#91b9c9" stroke-opacity=".23"><circle cx="73" cy="73" r="38"/><circle cx="73" cy="73" r="34"/><circle cx="73" cy="73" r="30"/><circle cx="73" cy="73" r="26"/></g>
+                <circle cx="73" cy="73" r="17" fill="#69e1ca"/><circle cx="73" cy="73" r="4" fill="#121929"/>"##);
+            } else {
+                b.push_str(
+                    r##"<rect x="20" y="20" width="106" height="106" rx="18" fill="url(#music)"/>
    <path fill="white" d="M64 54l40-8v39a9 8 0 1 1-4-7V58l-32 6v29a9 8 0 1 1-4-7z"/>"##,
-            );
+                );
+            }
             let cx = (w + 125.) / 2.;
             text!(
                 cx,
@@ -209,6 +235,15 @@ pub fn card(i: usize, size: i32, dark: bool, m: &Reading) -> String {
         3 => {
             for j in 0..60 {
                 let (x, y) = point(87., j as f64 / 60.);
+                let (u, v) = point(if j % 5 == 0 { 78. } else { 83. }, j as f64 / 60.);
+                if glass {
+                    let _ = write!(
+                        b,
+                        r#"<path d="M{x:.1} {y:.1}L{u:.1} {v:.1}" stroke="{fg}" stroke-opacity=".72" stroke-width="{}" stroke-linecap="round"/>"#,
+                        if j % 5 == 0 { 2.3 } else { 0.95 }
+                    );
+                    continue;
+                }
                 let _ = write!(
                     b,
                     r#"<circle cx="{x:.1}" cy="{y:.1}" r="{}" fill="{fg}" opacity=".55"/>"#,
@@ -237,32 +272,44 @@ pub fn card(i: usize, size: i32, dark: bool, m: &Reading) -> String {
             let _ = write!(b, r#"<circle cx="100" cy="100" r="4" fill="{accent}"/>"#);
         }
         6 => {
-            let day = [
-                "Понедельник",
-                "Вторник",
-                "Среда",
-                "Четверг",
-                "Пятница",
-                "Суббота",
-                "Воскресенье",
-            ][m.weekday % 7];
             let month = [
-                "января",
-                "февраля",
-                "марта",
-                "апреля",
-                "мая",
-                "июня",
-                "июля",
-                "августа",
-                "сентября",
-                "октября",
-                "ноября",
-                "декабря",
+                "Январь",
+                "Февраль",
+                "Март",
+                "Апрель",
+                "Май",
+                "Июнь",
+                "Июль",
+                "Август",
+                "Сентябрь",
+                "Октябрь",
+                "Ноябрь",
+                "Декабрь",
             ][m.month % 12];
-            text!(100, 44, 16, 600, 0.82, day);
-            text!(100, 132, 90, 600, 1, m.day);
-            text!(100, 168, 18, 500, 0.9, month);
+            text!(100, 25, 15, 600, 1, format!("{month}  {}", m.year));
+            let x = |n: usize| 22 + 26 * (n % 7);
+            for (j, name) in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+                .iter()
+                .enumerate()
+            {
+                text!(x(j), 49, 11, 500, 0.65, name)
+            }
+            let first = (m.weekday + 7 - (m.day.saturating_sub(1) as usize % 7)) % 7;
+            for d in 1..=month_days(m.year, m.month) {
+                let idx = first + d - 1;
+                let y = 70 + 23 * (idx / 7);
+                if d == m.day as usize {
+                    let _ = write!(
+                        b,
+                        r##"<circle cx="{}" cy="{}" r="10.6" fill="#f45357"/><text x="{}" y="{y}" font-size="12" font-weight="600" fill="white">{d}</text>"##,
+                        x(idx),
+                        y - 4,
+                        x(idx)
+                    );
+                } else {
+                    text!(x(idx), y, 12, 500, if idx % 7 > 4 { 0.6 } else { 1. }, d)
+                }
+            }
         }
         _ => {
             let (value, caption, info) = match i {
@@ -318,7 +365,7 @@ fn widget_text_is_escaped() {
         track: "A<B&".into(),
         ..Reading::default()
     };
-    let svg = card(2, 180, true, &m);
+    let svg = card(2, 180, true, false, &m);
     assert!(svg.contains("A&lt;B&amp;"));
     assert!(svg.contains("width=\"372\""))
 }

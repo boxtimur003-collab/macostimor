@@ -1,4 +1,5 @@
 //! GTK desktop surfaces and settings gallery. No web view or network service.
+mod island;
 use super::*;
 use crate::{
     card::{card, Reading},
@@ -54,6 +55,7 @@ extern "C" {
 #[cfg_attr(target_os = "linux", link(name = "glib-2.0"))]
 extern "C" {
     fn g_date_time_new_now_local() -> Widget;
+    fn g_date_time_get_year(t: Widget) -> i32;
     fn g_date_time_get_hour(t: Widget) -> i32;
     fn g_date_time_get_minute(t: Widget) -> i32;
     fn g_date_time_get_day_of_month(t: Widget) -> i32;
@@ -115,6 +117,7 @@ struct Gallery {
     size: Vec<Widget>,
     mode: Vec<Widget>,
     toggle: Widget,
+    island: Widget,
 }
 // Rust 1.85 (Debian 13) has no Default implementation for raw GTK pointers.
 impl Default for Gallery {
@@ -125,6 +128,7 @@ impl Default for Gallery {
             size: Vec::new(),
             mode: Vec::new(),
             toggle: null_mut(),
+            island: null_mut(),
         }
     }
 }
@@ -139,6 +143,9 @@ unsafe fn refresh(v: Layout) {
     let d = dark(v);
     GALLERY.with(|g| {
         let g = g.borrow();
+        if !g.island.is_null() {
+            select(g.island, v.island);
+        }
         for (i, &b) in g.buttons.iter().enumerate() {
             let added = v.pos[i].is_some();
             gtk_button_set_label(
@@ -151,7 +158,16 @@ unsafe fn refresh(v: Layout) {
                 .as_ptr(),
             );
             select(b, !added);
-            image(g.pics[i], &card(i, 90, d, &Reading::default()));
+            image(
+                g.pics[i],
+                &card(
+                    i,
+                    [78, 90, 104][v.size],
+                    d,
+                    v.mode == 3,
+                    &Reading::default(),
+                ),
+            );
         }
         for (n, &b) in g.size.iter().enumerate() {
             select(b, n == v.size)
@@ -184,7 +200,24 @@ unsafe extern "C" fn choose(_: Widget, data: Widget) {
             }
         }
         10..=12 => v.size = id - 10,
-        20..=22 => v.mode = id - 20,
+        20..=23 => v.mode = id - 20,
+        33 => v.island = !v.island,
+        40..=42 => {
+            let (style, size, wall, items): (usize, usize, &str, &[usize]) = match id {
+                40 => (3, 1, "night", &[0, 1, 2, 3, 6]),
+                41 => (1, 0, "silk", &[1, 3, 6]),
+                _ => (2, 1, "prism", &[2, 3, 5]),
+            };
+            v.mode = style;
+            v.size = size;
+            v.island = true;
+            v.visible = true;
+            v.pos = [None; NUM];
+            for &i in items {
+                v.pos[i] = Some((9999, 9999));
+            }
+            launch("timor-look", &[wall]);
+        }
         30 => {
             v.visible = true;
             for j in FIRST {
@@ -212,7 +245,8 @@ pub unsafe fn gallery(page: Widget) {
     let mut g = Gallery::default();
     let actions = gtk_box_new(0, 6);
     add(page, actions, false);
-    btn(actions, "Набор из примера", 30);
+    btn(actions, "Основные", 30);
+    g.island = btn(actions, "Островок", 33);
     btn(actions, "Выровнять", 32);
     add(actions, gtk_box_new(0, 0), true);
     g.toggle = btn(actions, "Скрыть все", 31);
@@ -220,9 +254,20 @@ pub unsafe fn gallery(page: Widget) {
     gtk_widget_set_name(panel, s("group").as_ptr());
     gtk_container_set_border_width(panel, 10);
     add(page, panel, false);
+    let presets = gtk_box_new(0, 4);
+    add(panel, presets, false);
+    label(presets, "Обои и виджеты", "title");
+    add(presets, gtk_box_new(0, 0), true);
+    for (i, n) in ["Сияние", "Фокус", "Музыка"].iter().enumerate() {
+        let b = btn(presets, n, 40 + i);
+        gtk_widget_set_tooltip_text(
+            b,
+            s("Заменить обои и расположение виджетов. Dock сохранится.").as_ptr(),
+        );
+    }
     for (id, name, values) in [
-        (10, "Размер", ["Малый", "Средний", "Большой"]),
-        (20, "Стиль", ["Как в системе", "Светлый", "Тёмный"]),
+        (10, "Размер", &["Малый", "Средний", "Большой"][..]),
+        (20, "Стиль", &["Авто", "Светлый", "Тёмный", "Стекло"][..]),
     ] {
         let r = gtk_box_new(0, 4);
         add(panel, r, false);
@@ -269,6 +314,7 @@ pub unsafe fn gallery(page: Widget) {
 }
 
 struct Runtime {
+    island: island::Island,
     layout: Layout,
     reading: Reading,
     windows: [Widget; NUM],
@@ -287,6 +333,7 @@ struct Runtime {
 impl Default for Runtime {
     fn default() -> Self {
         Self {
+            island: island::Island::default(),
             layout: Layout::default(),
             reading: Reading::default(),
             windows: [null_mut(); NUM],
@@ -412,6 +459,7 @@ unsafe fn update_clock(m: &mut Reading) {
     if t.is_null() {
         return;
     }
+    m.year = g_date_time_get_year(t) as u32;
     m.hour = g_date_time_get_hour(t) as u32;
     m.minute = g_date_time_get_minute(t) as u32;
     m.day = g_date_time_get_day_of_month(t) as u32;
@@ -424,7 +472,7 @@ unsafe fn paint(a: &mut Runtime, i: usize) {
         return;
     }
     let side = a.layout.side(a.screen[2], a.screen[3]);
-    let svg = card(i, side, a.dark, &a.reading);
+    let svg = card(i, side, a.dark, a.layout.mode == 3, &a.reading);
     if a.last[i] != svg {
         image(a.images[i], &svg);
         a.last[i] = svg
@@ -553,7 +601,12 @@ unsafe fn window(i: usize) -> (Widget, Widget) {
         gtk_widget_set_visual(win, vis)
     }
     gtk_widget_set_name(win, s("desktop-widget").as_ptr());
-    gtk_window_set_title(win, s(&format!("Виджет · {}", NAMES[i])).as_ptr());
+    let title = if i == NUM {
+        "Медиаостровок".to_string()
+    } else {
+        format!("Виджет · {}", NAMES[i])
+    };
+    gtk_window_set_title(win, s(&title).as_ptr());
     gtk_window_set_decorated(win, 0);
     gtk_window_set_resizable(win, 0);
     gtk_window_set_skip_taskbar_hint(win, 1);
@@ -565,6 +618,19 @@ unsafe fn window(i: usize) -> (Widget, Widget) {
     gtk_container_add(win, image);
     gtk_widget_add_events(win, (1 << 8) | (1 << 9) | (1 << 5));
     type Event = unsafe extern "C" fn(Widget, Widget, Widget) -> i32;
+    if i == NUM {
+        g_signal_connect_data(
+            win,
+            s("button-press-event").as_ptr(),
+            std::mem::transmute::<Event, unsafe extern "C" fn(Widget, Widget)>(
+                island::click as Event,
+            ),
+            null_mut(),
+            None,
+            0,
+        );
+        return (win, image);
+    }
     for (name, cb) in [
         ("button-press-event", press as Event),
         ("motion-notify-event", motion as Event),
@@ -668,7 +734,9 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
             a.reading.power = battery();
             a.battery_due = ts + if a.quiet { 60 } else { 30 };
         }
-        if a.layout.pos[2].is_some() && (ts >= a.media_due || a.media_due.saturating_sub(ts) > 25) {
+        if (a.layout.island || a.layout.pos[2].is_some())
+            && (ts >= a.media_due || a.media_due.saturating_sub(ts) > 25)
+        {
             music();
             a.media_due = ts + media_interval(a.quiet, a.reading.playing);
         }
@@ -693,14 +761,19 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
             track_changed = true;
         }
         if (changed || sampled || ts % 60 == 0)
-            && (a.layout.pos[3].is_some() || a.layout.pos[6].is_some())
+            && (a.layout.island || a.layout.pos[3].is_some() || a.layout.pos[6].is_some())
         {
             update_clock(&mut a.reading);
         }
         let clock_changed = last_clock != (a.reading.hour, a.reading.minute, a.reading.day);
         let timer_changed = a.reading.left != a.focus.left;
         a.reading.left = a.focus.left;
+        let running_changed = a.reading.running != a.focus.deadline.is_some();
         a.reading.running = a.focus.deadline.is_some();
+        island::sync(
+            &mut a,
+            changed || clock_changed || track_changed || timer_changed || running_changed,
+        );
         for i in 0..NUM {
             if let Some((x, y, _, _)) = a.layout.absolute(i, w, h) {
                 let fresh = a.windows[i].is_null();
@@ -744,6 +817,7 @@ pub unsafe fn run() {
         a.reading.elapsed = 0;
         a.reading.duration = 0;
         a.reading.artist = "Системный плеер".into();
+        a.reading.power = None;
         a.reading.cpu = None
     });
     if tick(null_mut()) != 0 {

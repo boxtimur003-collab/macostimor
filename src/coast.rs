@@ -44,6 +44,10 @@ pub fn render(w: i32, h: i32, night: bool) -> Vec<u32> {
     for i in 0..w {
         let x = i as f32 / w as f32;
         let dx = (x - 0.654) * aspect;
+        // Precompute folds once per column. The wallpaper is rendered at build time.
+        let curtain =
+            0.235 + 0.078 * (x * 8.6 + 1.).cos() + 0.028 * (x * 23.).sin() + 0.025 * ridge(x, 92.);
+        let stream = 0.48 + 0.28 * noise(x * 72.) + 0.17 * noise(x * 315.) + 0.07 * noise(x * 762.);
         let profiles = [
             0.508 - 0.16 * (1. - smooth(x / 0.61)) + ridge(x, 12.) * 0.23,
             0.582 - 0.191 * smooth((x - 0.59) / 0.38) + ridge(x, 76.) * 0.32,
@@ -58,7 +62,18 @@ pub fn render(w: i32, h: i32, night: bool) -> Vec<u32> {
             let mut col = mix(zenith, middle, smooth(y * 2.08));
             col = mix(col, low, smooth((y - 0.196) / 0.32));
             col = mix(col, sun, 0.40 * haze(dist * 5.) + 0.28 * haze(dist * 18.));
-            if night && hash(seed) > 0.99988 {
+            if night {
+                let d = curtain - y;
+                let wave = smooth((d + 0.033) * 29.) * haze(d * 7.) * stream;
+                let glow = mix(0x24d4bc, 0x68a6ff, smooth((x - 0.44) * 2.1));
+                col = mix(col, glow, wave * (0.39 + 0.37 * haze(d * 31.)));
+                col = mix(
+                    col,
+                    0x8377ef,
+                    smooth(d * 9.) * stream * haze(d * 4.5) * 0.43,
+                );
+            }
+            if night && hash(seed) > 0.99972 {
                 col = mix(col, 0xe6e5ff, 0.52 * smooth((0.42 - y) * 5.));
             }
             col = mix(col, sun, smooth((0.041 - dist) * h as f32));
@@ -67,6 +82,13 @@ pub fn render(w: i32, h: i32, night: bool) -> Vec<u32> {
                 let r = noise(y * 1202. + x * 14.) * 0.5 + noise(y * 405. + x * 5.) * 0.5;
                 col = mix(water, deep, smooth(v * 2.) * 0.89 + 0.08 * r);
                 col = mix(col, low, haze(v * 14.) * (0.6 - 0.28 * r));
+                if night {
+                    col = mix(
+                        col,
+                        0x31c8b9,
+                        0.22 * haze((v + curtain - 0.51) * 6.) * stream * r,
+                    );
+                }
                 let refx = dx + (noise(1208. * y) - 0.5) * (0.043 + 0.31 * v);
                 col = mix(
                     col,
