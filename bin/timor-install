@@ -14,15 +14,5 @@ grep -qw 'boot=live' /proc/cmdline && [[ -s "$medium/live/filesystem.squashfs" &
     fail 'Загрузитесь с полного образа ISO. Комплект FAT32 предназначен для Live-сеанса.'
 [[ -x /usr/bin/calamares-install-debian && -s /etc/calamares/settings.conf ]] ||
     fail 'В этом образе нет установщика.'
-disks=$(lsblk -d -n -o TYPE,RO,NAME,SIZE,MODEL | awk '$1=="disk" && $2==0 { $1=$2=""; print }')
-[[ -n "$disks" ]] || fail 'Нет доступных дисков для установки.'
-mode=BIOS
-[[ -d /sys/firmware/efi ]] && mode=UEFI
-zenity --question --no-markup --default-cancel --width=510 --title="$title" --ok-label='Открыть мастер' --cancel-label='Отмена' --text="Режим загрузки    $mode
-Диски с разрешённой записью, включая подключённые USB
-$disks
-
-Проверьте резервные копии и питание. Выбор диска и разметка выполняются в мастере Debian. Удаление разделов уничтожит данные на них.
-
-Установка экспериментальная. Для первой проверки используйте пустой виртуальный диск." || exit 0
+timor-center --preflight || exit 0
 /usr/bin/calamares-install-debian

@@ -6,6 +6,12 @@ extern "C" {
     fn gtk_init_check(a: Widget, b: Widget) -> i32;
     fn gtk_window_new(t: i32) -> Widget;
     fn gtk_main();
+    fn gtk_dialog_new() -> Widget;
+    fn gtk_dialog_get_content_area(d: Widget) -> Widget;
+    fn gtk_dialog_add_button(d: Widget, name: Str, response: i32) -> Widget;
+    fn gtk_dialog_set_default_response(d: Widget, response: i32);
+    fn gtk_dialog_run(d: Widget) -> i32;
+    fn gtk_widget_destroy(w: Widget);
     fn gtk_accel_group_new() -> Widget;
     fn gtk_window_add_accel_group(win: Widget, a: Widget);
     fn gtk_widget_add_accelerator(
@@ -75,6 +81,111 @@ fn status(live: bool, image: bool, installer: bool) -> (&'static str, bool) {
         ("Сначала проверьте диски и резервные копии", true)
     }
 }
+fn disk_rows(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let mut cols = line.split_whitespace();
+            if cols.next()? != "disk" || cols.next()? != "0" {
+                return None;
+            }
+            let name = cols.next()?;
+            let size = cols.next()?;
+            let model = cols.collect::<Vec<_>>().join(" ");
+            let model: String = model.chars().filter(|c| !c.is_control()).take(38).collect();
+            Some(format!("{name}    ·    {size}    {model}"))
+        })
+        .collect()
+}
+#[test]
+fn writable_disks_only() {
+    let rows=disk_rows("disk 0 vda 32G Virtual Drive\ndisk 1 sdb 4G USB\nloop 0 loop1 2G\nrom 0 sr0 1G DVD\ndisk 0 nvme0n1 512G");
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].contains("Virtual Drive") && rows[1].contains("nvme0n1"))
+}
+// Called by timor-install after verifying the Live medium. No writes or partition selection here.
+pub unsafe fn preflight() -> bool {
+    if gtk_init_check(null_mut(), null_mut()) == 0 {
+        return false;
+    }
+    load_css();
+    let disks = Command::new("lsblk")
+        .args(["-dn", "-o", "TYPE,RO,NAME,SIZE,MODEL"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| disk_rows(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default();
+    let d = gtk_dialog_new();
+    gtk_window_set_title(d, s("Проверка дисков").as_ptr());
+    gtk_window_set_icon_name(d, s("drive-harddisk").as_ptr());
+    gtk_window_set_position(d, 1);
+    gtk_widget_set_name(d, s("file-sheet").as_ptr());
+    let body = gtk_box_new(1, 12);
+    gtk_container_set_border_width(body, 20);
+    gtk_widget_set_size_request(body, 506, -1);
+    add(gtk_dialog_get_content_area(d), body, true);
+    let firmware = if Path::new("/sys/firmware/efi").is_dir() {
+        "UEFI"
+    } else {
+        "BIOS"
+    };
+    label(
+        body,
+        &format!("Перед установкой  ·  {firmware}"),
+        "store-title",
+    );
+    if disks.is_empty() {
+        label(
+            body,
+            "Нет доступных дисков или список не удалось прочитать.",
+            "description",
+        );
+    } else {
+        label(
+            body,
+            "Диски с разрешённой записью, включая подключённые USB",
+            "description",
+        );
+        let list = gtk_box_new(1, 6);
+        gtk_widget_set_name(list, s("store-row").as_ptr());
+        for drive in &disks {
+            label(list, drive, "nav-title")
+        }
+        if disks.len() > 4 {
+            let scroll = settings::scroll(list);
+            gtk_widget_set_size_request(scroll, -1, 118);
+            add(body, scroll, true);
+        } else {
+            add(body, list, false)
+        }
+    }
+    let caution = gtk_box_new(1, 5);
+    gtk_widget_set_name(caution, s("install-warning").as_ptr());
+    add(body, caution, false);
+    label(
+        caution,
+        "Изменение разделов может уничтожить данные",
+        "nav-title",
+    );
+    label(caution,"Сделайте резервную копию и подключите питание.\nДля проверки используйте пустой виртуальный диск.","description");
+    label(
+        body,
+        "Выбор диска и разметка выполняются в мастере Calamares.",
+        "tiny",
+    );
+    let cancel = gtk_dialog_add_button(d, s("Отмена").as_ptr(), -6);
+    if !disks.is_empty() {
+        gtk_dialog_add_button(d, s("Открыть мастер").as_ptr(), -5);
+    }
+    gtk_dialog_set_default_response(d, -6);
+    gtk_widget_show_all(d);
+    gtk_widget_grab_focus(cancel);
+    let response = gtk_dialog_run(d);
+    gtk_widget_destroy(d);
+    response == -5 && !disks.is_empty()
+}
+
 pub unsafe fn run() {
     if gtk_init_check(null_mut(), null_mut()) == 0 {
         return;
@@ -95,7 +206,9 @@ pub unsafe fn run() {
     let page = gtk_box_new(1, 7);
     gtk_widget_set_name(page, s("page").as_ptr());
     gtk_container_set_border_width(page, 20);
-    gtk_container_add(win, settings::scroll(page));
+    let scroll = settings::scroll(page);
+    gtk_widget_set_name(scroll, s("recovery-surface").as_ptr());
+    gtk_container_add(win, scroll);
     let live = std::fs::read_to_string("/proc/cmdline")
         .unwrap_or_default()
         .split_whitespace()

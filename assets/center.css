@@ -87,3 +87,8 @@
 #photo-canvas { background: #17181b; border: 0; }
 #photo-info { padding: 10px 12px; font: 13px Inter; color: alpha(@theme_fg_color,.8); }
 #photo-viewer button { border-radius: 9px; padding: 5px 10px; }
+#system-window #recovery-surface, #system-window #recovery-surface viewport {
+  background:@theme_bg_color; border-radius:0 0 15px 15px;
+}
+#system-window #recovery-surface #pill-on:disabled {background:alpha(@theme_fg_color,.06);color:alpha(@theme_fg_color,.45);}
+#install-warning {background:alpha(#ed9727,.16); border-radius:12px; padding:14px 16px;}

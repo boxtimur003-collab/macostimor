@@ -128,6 +128,21 @@ kill -0 "$pid"
 python3 scripts/capture.py recovery
 kill "$pid"
 wait "$pid" || true
+# Only a fake lsblk is visible to the read-only dialog. Enter must cancel.
+(
+    mkdir "$XDG_RUNTIME_DIR/preflight-test"
+    export PATH="$XDG_RUNTIME_DIR/preflight-test:$PATH"
+    printf '%s\n' '#!/bin/bash' 'echo "disk 0 vda 32G Virtual Drive"' >"$XDG_RUNTIME_DIR/preflight-test/lsblk"
+    chmod +x "$XDG_RUNTIME_DIR/preflight-test/lsblk"
+    timor-center --preflight &
+    pid=$!
+    dialog=$(timeout 10s xdotool search --sync --onlyvisible --name '^Проверка дисков$' | head -n 1)
+    xdotool windowfocus --sync "$dialog"
+    sleep .35
+    python3 scripts/capture.py preflight
+    xdotool key --clearmodifiers Return
+    if wait "$pid";then echo 'Default response should cancel installation';exit 1;else test "$?" -eq 1;fi
+)
 # Exercise the compiled profile codec and undo against isolated settings adapters.
 (
     export HOME="$XDG_RUNTIME_DIR/profile-test"

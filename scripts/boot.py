@@ -119,12 +119,33 @@ def run(iso, mode, out, tmp):
                         time.sleep(2)
                         check = frame('before-preflight')
                         key('ctrl','i')
-                        changed(check,'preflight',0.8)
-                        time.sleep(2)
+                        # Ignore the panel, Dock, widgets and cursor. Wait for the
+                        # amber warning surface inside the centered confirmation.
+                        def middle(im):
+                            w,h=im.size
+                            return im.crop((w//2-230,h//2-140,w//2+230,h//2+140))
+                        def amber(im):
+                            return sum(1 for r,g,b in middle(im).getdata()
+                                       if r > g+5 and g > b+9 and r > b+20)
+                        original=middle(check)
+                        for _ in range(24):
+                            time.sleep(1)
+                            prompt=frame('installer-check')
+                            if amber(prompt)>amber(check)+6000 and difference(original,middle(prompt))>4:
+                                break
+                        else:
+                            raise RuntimeError('Installer confirmation not visible')
+                        time.sleep(1)
                         frame('installer-check')
                         key('esc')
-                        time.sleep(2)
-                        frame('after-cancel')
+                        for _ in range(15):
+                            time.sleep(1)
+                            back=frame('after-cancel')
+                            if amber(back)<amber(check)+1000 and difference(original,middle(back))<3:
+                                break
+                        else:
+                            raise RuntimeError('Escape did not return to recovery')
+                        print('Installer confirmation opened and cancelled on a blank virtual disk')
                     return
             raise RuntimeError('Desktop not detected within 360 seconds. Inspect latest.png.')
     finally:

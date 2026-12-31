@@ -704,6 +704,11 @@ fn main() {
         Some("--desktop-widgets") => unsafe { widgets::run() },
         Some("--power") => unsafe { power::run() },
         Some("--control") => unsafe { quick::run() },
+        Some("--preflight") => {
+            if !unsafe { recovery::preflight() } {
+                std::process::exit(1);
+            }
+        }
         Some("--recovery") => unsafe { recovery::run() },
         Some(mode @ ("--save-desktop" | "--restore-desktop" | "--undo-desktop")) => {
             if let Err(e) = snapshot::run(mode, std::env::args_os().nth(2)) {
