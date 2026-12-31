@@ -85,11 +85,11 @@ jobs:
       - name: Boot the ISO in QEMU using BIOS
         id: bios
         timeout-minutes: 9
-        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.9.4-amd64.iso bios
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.9.5-amd64.iso bios
       - name: Boot the ISO in QEMU using UEFI
         if: always() && !cancelled() && steps.bios.outcome != 'skipped'
         timeout-minutes: 9
-        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.9.4-amd64.iso uefi
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.9.5-amd64.iso uefi
       - name: Boot the FAT32 file bundle as a virtual USB stick
         id: usb
         if: always() && !cancelled() && steps.bios.outcome != 'skipped'

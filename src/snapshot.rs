@@ -8,7 +8,9 @@ use std::path::Path;
 use std::process::Command;
 
 type Values = BTreeMap<String, String>;
-const MAGIC: &str = "Timor Desktop 1";
+const LEGACY: &str = "Timor Desktop 1";
+const MAGIC: &str = "Timor Desktop 2";
+const EXTRA: &[&str] = &["local-apps", "lock-dock", "tile"];
 const FIELDS: &[(&str, &str)] = &[
     ("theme", "light"),
     ("wall", "auto"),
@@ -27,6 +29,7 @@ fn bad() -> io::Error {
 }
 fn valid(key: &str, v: &str) -> bool {
     match key {
+        "local-apps" | "lock-dock" | "tile" => matches!(v, "true" | "false"),
         "theme" => matches!(v, "light" | "dark" | "auto"),
         "wall" => matches!(v, "auto" | "silk" | "day" | "night" | "prism"),
         "accent" => {
@@ -49,7 +52,12 @@ fn valid(key: &str, v: &str) -> bool {
     }
 }
 fn encode(v: &Values) -> String {
-    let mut out = format!("{MAGIC}\n");
+    let version = if v.contains_key("tile") {
+        MAGIC
+    } else {
+        LEGACY
+    };
+    let mut out = format!("{version}\n");
     for (k, v) in v {
         out.push_str(&format!("{k}={v}\n"))
     }
@@ -57,9 +65,11 @@ fn encode(v: &Values) -> String {
 }
 fn decode(raw: &str) -> io::Result<Values> {
     let mut lines = raw.lines();
-    if lines.next() != Some(MAGIC) {
-        return Err(bad());
-    }
+    let legacy = match lines.next() {
+        Some(LEGACY) => true,
+        Some(MAGIC) => false,
+        _ => return Err(bad()),
+    };
     let mut data = Values::new();
     for line in lines {
         let (key, value) = line.split_once('=').ok_or_else(bad)?;
@@ -67,7 +77,11 @@ fn decode(raw: &str) -> io::Result<Values> {
             return Err(bad());
         }
     }
-    if data.len() != FIELDS.len() + DOCK.len() + 1 {
+    if !data.contains_key("widgets")
+        || FIELDS.iter().any(|(k, _)| !data.contains_key(*k))
+        || DOCK.iter().any(|k| !data.contains_key(*k))
+        || EXTRA.iter().any(|k| data.contains_key(*k) == legacy)
+    {
         return Err(bad());
     }
     Ok(data)
@@ -95,7 +109,7 @@ fn current() -> io::Result<Values> {
         };
         data.insert(key.into(), v);
     }
-    for &key in DOCK {
+    for &key in DOCK.iter().chain(EXTRA) {
         let out = Command::new("timor-setting").args(["get", key]).output()?;
         if !out.status.success() {
             return Err(io::Error::other("Не удалось прочитать параметры Dock."));
@@ -156,8 +170,10 @@ fn apply(data: &Values) -> io::Result<()> {
     if !custom && data["wall"] != "auto" {
         call("timor-look", &[&data["wall"]])?
     }
-    for &key in DOCK {
-        call("timor-setting", &["set", key, &data[key]])?
+    for &key in DOCK.iter().chain(EXTRA) {
+        if let Some(value) = data.get(key) {
+            call("timor-setting", &["set", key, value])?
+        }
     }
     call("timor-effects", &[&data["effects"]])?;
     if fs::read_to_string(dir().join("effects"))?.trim() != data["effects"] {
@@ -225,6 +241,25 @@ mod tests {
         assert!(valid("widgets", "1 0 0"));
         assert!(!valid("widgets", "1 0 1;0 10001 0"));
         assert!(!valid("widgets", "1 0 1;0 1 1;0 2 2"));
+    }
+    #[test]
+    fn v2_requires_all_switches_and_legacy_omits_them() {
+        let mut d = sample();
+        assert!(encode(&d).starts_with(LEGACY));
+        for key in EXTRA {
+            d.insert((*key).into(), "false".into());
+        }
+        let text = encode(&d);
+        assert!(text.starts_with(MAGIC));
+        assert_eq!(decode(&text).unwrap(), d);
+        for bad in [
+            text.replace(MAGIC, LEGACY),
+            text.replace("tile=false", "tile=0"),
+            text.replace("lock-dock=false\n", ""),
+            text.replace("dock=44\n", ""),
+        ] {
+            assert!(decode(&bad).is_err());
+        }
     }
     #[test]
     fn reject_invalid_preferences() {

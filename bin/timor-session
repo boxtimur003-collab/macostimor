@@ -21,6 +21,7 @@ shortcut '<Super>space' timor-search
 shortcut '<Super>e' timor-files
 shortcut '<Super>a' timor-control
 shortcut '<Super>i' timor-center
+shortcut '<Super>b' 'timor-center --dock'
 shortcut '<Super>j' 'timor-center --spectrum'
 shortcut '<Super>u' 'timor-center --updates'
 shortcut '<Super>w' timor-widgets
@@ -41,8 +42,12 @@ if [[ ! -e "$cfg/ready-v3" ]]; then
         xfconf-query -c xfwm4 -p /general/vblank_mode -n -t string -s auto
     fi
     dock='net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/'
+    # Seed ordering once. Plank otherwise enumerates launchers in hash order.
+    if [[ $(gsettings get "$dock" dock-items) == '@as []' ]]; then
+        gsettings set "$dock" dock-items "['00.dockitem','01.dockitem','02.dockitem','03.dockitem','04.dockitem','05.dockitem','06.dockitem','07.dockitem','08.dockitem','09.dockitem']"
+    fi
     gsettings set "$dock" position bottom
-    gsettings set "$dock" icon-size 44
+    gsettings set "$dock" icon-size 50
     if xrandr --current | awk '/\*/{split($1,size,"x");if (size[1]<1200) small=1} END{exit !small}';then gsettings set "$dock" icon-size 39;fi
     gsettings set "$dock" zoom-enabled true
     gsettings set "$dock" zoom-percent 126
@@ -82,6 +87,9 @@ case "$wall" in
 esac
 systemctl --user start timor-theme.timer
 if [[ -s "$cfg/widgets" ]]; then systemctl --user start timor-widgets.service; fi
-if [[ $(cat "$cfg/effects" 2>/dev/null) == glass ]];then timor-effects glass;fi
+case $(cat "$cfg/effects" 2>/dev/null) in
+    glass) timor-effects glass;;
+    quiet) timor-effects quiet;;
+esac
 if ! pgrep -x -u "$UID" plank >/dev/null;then plank 8>&- & fi
 if mountpoint -q /home && grep -qw 'boot=live' /proc/cmdline; then notify-send 'Timor' 'Подключена постоянная домашняя папка'; fi

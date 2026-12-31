@@ -97,6 +97,9 @@ def run(iso, mode, out, tmp):
                     time.sleep(8)
                     before=frame('desktop')
                     if not colorful_desktop(before):continue
+                    w,h=before.size
+                    # Keep an original-resolution detail for checking alignment at the screen edge.
+                    before.crop((max(0,w//2-410),h-105,min(w,w//2+410),h)).save(out/(mode+'-dock.png'))
                     key('meta_l')
                     menu=changed(before,'applications',12)
                     key('meta_l')
@@ -111,6 +114,8 @@ def run(iso, mode, out, tmp):
                     files=changed(closed,'files')
                     key('meta_l','i')
                     settings=changed(files,'settings',2)
+                    key('meta_l','b')
+                    settings=changed(settings,'dock-settings',1.45)
                     key('meta_l','a')
                     changed(settings,'controls',1)
                     key('esc')

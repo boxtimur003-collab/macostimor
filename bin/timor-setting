@@ -19,7 +19,7 @@ xf(){
     fi
 }
 case "$key" in
-  wifi|bt|focus|night|remember|mute|animation|zoom|pinned|saver)
+  wifi|bt|focus|night|remember|mute|animation|zoom|pinned|local-apps|lock-dock|tile|saver)
     [[ $action == get ]] || allowed true false;;
 esac
 [[ $action == get || $action == set ]] || exit 2
@@ -63,21 +63,25 @@ case "$key" in
   pointer) [[ $action == get ]] || allowed 16 24 32 48; xf xsettings /Gtk/CursorThemeSize int 24;;
   double) [[ $action == get ]] || allowed 250 400 600; xf xsettings /Net/DoubleClickTime int 400;;
   spaces) [[ $action == get ]] || allowed 1 2 3 4 5; xf xfwm4 /general/workspace_count int 3;;
-  dock|zoom|hide|magnification|edge|pinned)
+  tile) xf xfwm4 /general/tile_on_move bool true;;
+  dock|zoom|hide|magnification|edge|pinned|local-apps|lock-dock)
     case "$key" in
       dock) prop=icon-size; [[ $action == get ]] || allowed 39 44 50 58 66;;
       hide) prop=hide-mode; [[ $action == get ]] || allowed none intelligent auto;;
       edge) prop=position; [[ $action == get ]] || allowed left bottom right;;
       pinned) prop=pinned-only;;
+      local-apps) prop=current-workspace-only;;
+      lock-dock) prop=lock-items;;
       magnification) prop=zoom-percent; [[ $action == get ]] || allowed 110 126 150 175;;
       zoom) prop=zoom-enabled;;
     esac
-    if [[ $action == get ]];then gsettings get "$dock" "$prop" | sed -E "s/^(uint32 |int32 )//;s/'//g"
+    if [[ $key == zoom && -f "$cfg/zoom-before-quiet" ]];then
+        # The preference is kept for the next normal session, never override quiet mode.
+        if [[ $action == get ]]; then cat "$cfg/zoom-before-quiet"
+        else printf '%s\n' "$value" >"$cfg/zoom-before-quiet"; fi
+    elif [[ $action == get ]];then gsettings get "$dock" "$prop" | sed -E "s/^(uint32 |int32 )//;s/'//g"
     else
         gsettings set "$dock" "$prop" "$value"
-        if [[ $key == zoom && -f "$cfg/zoom-before-quiet" ]];then
-            printf '%s\n' "$value" >"$cfg/zoom-before-quiet"
-        fi
     fi;;
   night)
     if [[ -f $XDG_RUNTIME_DIR/timor-warm ]];then current=true;else current=false;fi

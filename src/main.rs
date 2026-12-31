@@ -73,6 +73,7 @@ extern "C" {
 }
 #[cfg_attr(target_os = "linux", link(name = "gio-2.0"))]
 extern "C" {
+    fn g_application_command_line_get_arguments(cmd: Widget, argc: *mut c_int) -> *mut Str;
     fn g_application_run(app: Widget, argc: c_int, argv: *mut Str) -> c_int;
 }
 #[cfg_attr(target_os = "linux", link(name = "gdk-3"))]
@@ -169,7 +170,7 @@ static PAGES: &[Page] = &[
                 "Dock",
                 "Размер и поведение",
                 "preferences-desktop",
-                &["plank", "--preferences"],
+                &["timor-center", "--dock"],
             ),
             Tile(
                 "Свой фон",
@@ -638,23 +639,57 @@ unsafe fn label(parent: Widget, text: &str, style: &str) {
     gtk_widget_set_name(w, s(style).as_ptr());
     add(parent, w, false);
 }
+#[cfg_attr(target_os = "linux", link(name = "glib-2.0"))]
+extern "C" {
+    fn g_strfreev(args: *mut Str);
+}
+// Forward a deep link even when Settings already owns the session bus name.
+unsafe extern "C" fn open_settings(app: Widget, line: Widget, _: Widget) -> c_int {
+    let mut argc = 0;
+    let args = g_application_command_line_get_arguments(line, &mut argc);
+    let dock = argc == 2 && CStr::from_ptr(*args.add(1)).to_bytes() == b"dock";
+    g_strfreev(args);
+    activate(app, dock);
+    0
+}
 unsafe fn desktop() {
     let id = if std::env::args().nth(1).as_deref() == Some("--widgets") {
         "org.timor.Gallery"
     } else {
         "org.timor.Center"
     };
-    let app = gtk_application_new(s(id).as_ptr(), 0);
-    g_signal_connect_data(app, s("activate").as_ptr(), activate, null_mut(), None, 0);
-    let status = g_application_run(app, 0, null_mut());
+    const HANDLES_COMMAND_LINE: u32 = 1 << 3;
+    let app = gtk_application_new(s(id).as_ptr(), HANDLES_COMMAND_LINE);
+    type Open = unsafe extern "C" fn(Widget, Widget, Widget) -> c_int;
+    let callback = std::mem::transmute::<Open, unsafe extern "C" fn(Widget, Widget)>(open_settings);
+    g_signal_connect_data(
+        app,
+        s("command-line").as_ptr(),
+        callback,
+        null_mut(),
+        None,
+        0,
+    );
+    let mut argv = [c"timor-center".as_ptr(), std::ptr::null(), std::ptr::null()];
+    if std::env::args().nth(1).as_deref() == Some("--dock") {
+        argv[1] = c"dock".as_ptr();
+    }
+    let status = g_application_run(
+        app,
+        if argv[1].is_null() { 1 } else { 2 },
+        argv.as_mut_ptr(),
+    );
     g_object_unref(app);
     if status != 0 {
         std::process::exit(status);
     }
 }
-unsafe extern "C" fn activate(app: Widget, _: Widget) {
+unsafe fn activate(app: Widget, dock: bool) {
     let existing = gtk_application_get_active_window(app);
     if !existing.is_null() {
+        if dock {
+            settings::show_dock(existing)
+        }
         gtk_window_present(existing);
         return;
     }
@@ -677,7 +712,7 @@ unsafe extern "C" fn activate(app: Widget, _: Widget) {
     );
     gtk_window_set_position(win, 1);
     gtk_window_set_icon_name(win, s("timor-settings").as_ptr());
-    settings::fill(win);
+    settings::fill(win, dock);
 }
 unsafe fn load_css() {
     let css = gtk_css_provider_new();

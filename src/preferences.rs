@@ -51,13 +51,13 @@ static ITEMS: &[Preference] = &[
     Preference(
         8,
         "dock",
-        "Значки в Dock",
+        "Размер значков, пикс.",
         &[
-            ("39", "39 пикс."),
-            ("44", "44 пикс."),
-            ("50", "50 пикс."),
-            ("58", "58 пикс."),
-            ("66", "66 пикс."),
+            ("39", "39"),
+            ("44", "44"),
+            ("50", "50"),
+            ("58", "58"),
+            ("66", "66"),
         ],
     ),
     Preference(
@@ -66,6 +66,14 @@ static ITEMS: &[Preference] = &[
         "Положение Dock",
         &[("left", "Слева"), ("bottom", "Снизу"), ("right", "Справа")],
     ),
+    Preference(
+        8,
+        "local-apps",
+        "Окна только с текущего рабочего стола",
+        BOOL,
+    ),
+    Preference(8, "lock-dock", "Запретить перетаскивание значков", BOOL),
+    Preference(8, "tile", "Размещать окна у краёв экрана", BOOL),
     Preference(8, "pinned", "Только закреплённые приложения", BOOL),
     Preference(8, "zoom", "Увеличение при наведении", BOOL),
     Preference(
@@ -329,6 +337,9 @@ unsafe extern "C" fn complete(p: Widget) -> i32 {
         } else if choices.is_empty() {
             gtk_label_set_text(w, s(if val.is_empty() { "—" } else { &val }).as_ptr());
             gtk_widget_set_sensitive(w, 1)
+        } else if segmented(spec.1) {
+            gtk_container_foreach(w, mark_choice, id.map_or(0, |v| v + 1) as Widget);
+            gtk_widget_set_sensitive(w, (!val.is_empty()) as i32);
         } else if choices == BOOL {
             gtk_switch_set_active(w, (val == "true") as i32);
             if t.initial {
@@ -382,17 +393,83 @@ unsafe extern "C" fn combo(w: Widget, data: Widget) {
     }
 }
 pub unsafe fn create(page: Widget, n: usize) -> Vec<(usize, Widget)> {
-    let mut result = group(page, |p| p.0 == n && !p.1.starts_with("panel-"));
-    if n == 8 {
-        label(page, "Пункт управления  ·  Win + A", "title");
+    if n != 8 {
+        return group(page, |p| p.0 == n);
+    }
+    let mut result = panel(page, &["edge"]);
+    result.extend(panel(page, &["dock", "zoom", "magnification", "hide"]));
+    if layout::dir().join("zoom-before-quiet").exists() {
         label(
             page,
-            "Выберите блоки для следующего открытия панели.",
+            "Увеличение сохранено до выхода из режима «Меньше движения».",
             "description",
         );
-        result.extend(group(page, |p| p.1.starts_with("panel-")));
     }
+    result.extend(panel(page, &["pinned", "local-apps", "lock-dock"]));
+    label(page, "Окна и рабочие столы", "section");
+    result.extend(panel(page, &["tile", "spaces"]));
+    label(
+        page,
+        "Win + ← / →   По половинам      Win + ↑   Развернуть      Win + ↓   Свернуть",
+        "tiny",
+    );
+    label(page, "Пункт управления  ·  Win + A", "section");
+    label(
+        page,
+        "Выберите блоки для следующего открытия панели.",
+        "description",
+    );
+    result.extend(group(page, |p| p.1.starts_with("panel-")));
     result
+}
+fn segmented(key: &str) -> bool {
+    matches!(key, "edge" | "dock" | "magnification")
+}
+unsafe extern "C" fn mark_choice(button: Widget, selected: Widget) {
+    let pos = g_object_get_data(button, c"timor-position".as_ptr());
+    let name = if pos == selected {
+        "segment-on"
+    } else {
+        "segment"
+    };
+    gtk_widget_set_name(button, s(name).as_ptr())
+}
+unsafe extern "C" fn pick(button: Widget, data: Widget) {
+    let row = gtk_widget_get_parent(button);
+    if row.is_null() || gtk_widget_get_sensitive(row) == 0 {
+        return;
+    }
+    let pos = g_object_get_data(button, c"timor-position".as_ptr()) as usize;
+    let i = data as usize;
+    if let Some(&(value, _)) = ITEMS[i].3.get(pos.wrapping_sub(1)) {
+        request(row, i, Some(value.to_string()), false)
+    }
+}
+unsafe fn segments(i: usize) -> Widget {
+    let pref = &ITEMS[i];
+    let edge = pref.1 == "edge";
+    let strip = gtk_box_new(0, if edge { 4 } else { 1 });
+    gtk_widget_set_name(
+        strip,
+        s(if edge { "edge-options" } else { "segments" }).as_ptr(),
+    );
+    gtk_box_set_homogeneous(strip, 1);
+    for (j, &(value, caption)) in pref.3.iter().enumerate() {
+        let b = gtk_button_new();
+        gtk_widget_set_name(b, c"segment".as_ptr());
+        let content = gtk_box_new(1, 5);
+        gtk_container_add(b, content);
+        if edge {
+            let path = format!("/usr/share/timor/dock-{value}.svg");
+            add(content, gtk_image_new_from_file(s(&path).as_ptr()), false);
+        }
+        add(content, gtk_label_new(s(caption).as_ptr()), false);
+        gtk_widget_set_tooltip_text(b, s(&format!("{} · {}", pref.2, caption)).as_ptr());
+        g_object_set_data(b, c"timor-position".as_ptr(), (j + 1) as Widget);
+        g_signal_connect_data(b, c"clicked".as_ptr(), pick, i as Widget, None, 0);
+        add(strip, b, true);
+    }
+    strip
 }
 pub(super) fn search_terms(n: usize, title: &str) -> String {
     let mut words = title.to_owned();
@@ -409,7 +486,7 @@ pub(super) fn search_terms(n: usize, title: &str) -> String {
     words.push_str(match n {
         3 => " батарея энергосбережение",
         5 => " экран монитор масштаб подсветка ночной режим",
-        8 => " пункт управления панель центр управления док",
+        8 => " пункт управления панель центр управления док окна прилипание значки win+b",
         9 => " фокус тишина",
         10 => " динамики наушники аудио",
         11 => " язык раскладка",
@@ -429,7 +506,8 @@ unsafe fn group(page: Widget, include: impl Fn(&Preference) -> bool) -> Vec<(usi
     gtk_widget_set_name(group, s("group").as_ptr());
     add(page, group, false);
     for (i, pref) in ITEMS.iter().enumerate().filter(|(_, v)| include(v)) {
-        let line = gtk_box_new(0, 12);
+        let edge = pref.1 == "edge";
+        let line = gtk_box_new(if edge { 1 } else { 0 }, if edge { 6 } else { 10 });
         gtk_widget_set_name(line, s("setting-row").as_ptr());
         add(group, line, false);
         let slider = matches!(pref.1, "volume" | "brightness");
@@ -447,8 +525,12 @@ unsafe fn group(page: Widget, include: impl Fn(&Preference) -> bool) -> Vec<(usi
             gtk_widget_set_name(value, s("description").as_ptr());
             value
         } else {
-            add(line, gtk_box_new(0, 0), true);
-            if pref.3 == BOOL {
+            if !edge {
+                add(line, gtk_box_new(0, 0), true);
+            }
+            if segmented(pref.1) {
+                segments(i)
+            } else if pref.3 == BOOL {
                 gtk_switch_new()
             } else {
                 let c = gtk_combo_box_text_new();
@@ -473,6 +555,17 @@ pub unsafe fn visit(rows: &[(usize, Widget)], first: bool) {
     for &(i, w) in rows {
         request(w, i, None, first)
     }
+}
+#[test]
+fn dock_choices() {
+    for key in ["edge", "dock", "magnification"] {
+        let pref = ITEMS.iter().find(|p| p.1 == key).unwrap();
+        assert!(segmented(key) && pref.0 == 8 && pref.3.len() >= 3);
+        for (i, (value, _)) in pref.3.iter().enumerate() {
+            assert!(!pref.3[..i].iter().any(|(v, _)| v == value))
+        }
+    }
+    assert!(search_terms(8, "").contains("прилипание"));
 }
 #[test]
 fn preference_ids() {

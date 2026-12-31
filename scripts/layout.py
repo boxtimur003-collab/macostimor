@@ -148,7 +148,7 @@ asset('gtk4.css',SKEL+'gtk-4.0/gtk.css')
 for icon in ('timor-grid.svg',):
     asset(icon,'usr/share/icons/hicolor/scalable/apps/'+icon)
 asset('dock.theme','usr/share/plank/themes/Timor-Dark/dock.theme')
-light=(SRC/'assets/dock.theme').read_text(encoding="utf-8").replace("69;;67;;90;;202","255;;255;;255;;196").replace("40;;39;;61;;215","216;;224;;235;;205")
+light=(SRC/'assets/dock.theme').read_text(encoding="utf-8").replace("69;;67;;90;;202","239;;246;;255;;164").replace("40;;39;;61;;215","197;;212;;232;;148")
 write('usr/share/plank/themes/Timor-Light/dock.theme',light)
 write(SKEL+'gtk-3.0/timor-colors.css',"""@define-color timor_accent #176def;
 @define-color timor_ink #ffffff;

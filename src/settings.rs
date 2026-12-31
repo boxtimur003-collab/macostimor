@@ -2,6 +2,7 @@
 use super::*;
 #[cfg_attr(target_os = "linux", link(name = "gtk-3"))]
 extern "C" {
+    fn gtk_stack_set_transition_duration(stack: Widget, ms: u32);
     fn gtk_window_set_titlebar(win: Widget, bar: Widget);
     fn gtk_header_bar_new() -> Widget;
     fn gtk_header_bar_set_show_close_button(bar: Widget, v: i32);
@@ -52,7 +53,7 @@ static SECTIONS: &[Section] = &[
     Section(
         "Рабочий стол и Dock",
         "preferences-desktop",
-        &[(1, 4), (2, 4), (7, 9), (5, 0), (5, 3)],
+        &[(2, 4), (7, 9), (5, 0), (5, 3)],
     ),
     Section(
         "Уведомления",
@@ -448,7 +449,18 @@ unsafe fn wallpapers(page: Widget) {
     );
     add(page, picker, false);
 }
-pub(super) unsafe fn fill(win: Widget) {
+#[cfg_attr(target_os = "linux", link(name = "gobject-2.0"))]
+extern "C" {
+    fn g_object_get_data(w: Widget, k: Str) -> Widget;
+    fn g_object_set_data(w: Widget, k: Str, v: Widget);
+}
+pub(super) unsafe fn show_dock(win: Widget) {
+    let link = g_object_get_data(win, c"timor-dock-link".as_ptr());
+    if !link.is_null() {
+        activate_link(link)
+    }
+}
+pub(super) unsafe fn fill(win: Widget, dock: bool) {
     let headerbox = gtk_box_new(0, 0);
     let width = 232;
     let titlebar = header(win, headerbox, width);
@@ -472,6 +484,7 @@ pub(super) unsafe fn fill(win: Widget) {
     add(side, scroll(menu), true);
     let stack = gtk_stack_new();
     gtk_stack_set_transition_type(stack, 1);
+    gtk_stack_set_transition_duration(stack, 155);
     add(root, stack, true);
     let list = gtk_box_new(1, 6);
     gtk_container_set_border_width(list, 14);
@@ -509,7 +522,9 @@ pub(super) unsafe fn fill(win: Widget) {
         stack,
         history: History {
             past: vec![],
-            current: if std::env::args().nth(1).as_deref() == Some("--widgets") {
+            current: if dock {
+                8
+            } else if std::env::args().nth(1).as_deref() == Some("--widgets") {
                 16
             } else {
                 6
@@ -616,6 +631,7 @@ pub(super) unsafe fn fill(win: Widget) {
             add(page, group, false);
         }
     }
+    g_object_set_data(win, c"timor-dock-link".as_ptr(), nav.links[8]);
     let search_data = Box::into_raw(search).cast();
     let data = Box::into_raw(nav);
     for &b in (*data).links.iter().chain(arrows.iter()) {

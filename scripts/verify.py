@@ -73,8 +73,14 @@ with tempfile.TemporaryDirectory() as work:
     assert len(list(stage.rglob('*.png'))) == 12
     for path in stage.rglob('*.xml'):
         ET.parse(path)
-    for icon in ('timor-settings.svg', 'timor-grid.svg'):
-        ET.parse(stage/'usr/share/icons/hicolor/scalable/apps'/icon)
+    for icon in (stage/'usr/share/icons/hicolor/scalable/apps').glob('timor-*.svg'):
+        ET.parse(icon)
+    for position in ('left','bottom','right'):
+        ET.parse(stage/f'usr/share/timor/dock-{position}.svg')
+    for mode in ('Dark','Light'):
+        theme=section(stage/f'usr/share/plank/themes/Timor-{mode}/dock.theme','PlankDockTheme')
+        assert 0 < float(theme['TopPadding']) < float(theme['BottomPadding']) <= 3
+        assert 0 < float(theme['IndicatorSize']) < 2
     thunar=ET.parse(stage/'etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/thunar.xml')
     assert thunar.find("./property[@name='misc-volume-management']").attrib['value']=='false'
     seat=section(stage/'etc/lightdm/lightdm.conf.d/55-timor.conf','Seat:*')
@@ -129,6 +135,10 @@ with tempfile.TemporaryDirectory() as work:
     for key in ('position','zoom-enabled','zoom-percent','hide-mode','pinned-only'):
         assert 'prop=' + key in read(stage/'usr/local/bin/timor-setting')
     dock = sorted((cfg/'plank/dock1/launchers').glob('*.dockitem'))
+    session=read(stage/'usr/local/bin/timor-session')
+    assert re.findall(r"'([0-9][0-9][.]dockitem)'",session)==[p.name for p in dock]
+    assert 'timor-files.desktop' in read(dock[0]) and 'timor-trash.desktop' in read(dock[-1])
+    assert "<Super>b" in session and "timor-center --dock" in session
     refs = {section(p, 'PlankDockItemPreferences')['Launcher'] for p in dock}
     assert len(refs) == len(dock) == 10
     assert all(r.startswith('file:///usr/share/applications/') and r.endswith('.desktop') for r in refs)

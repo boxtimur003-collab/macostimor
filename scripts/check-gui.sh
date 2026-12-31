@@ -11,6 +11,9 @@ trap 'report_failure "$?" "$LINENO"' ERR
 export PATH="/overlay/usr/local/bin:$PATH"
 rofi -rasi-validate /usr/share/timor/launcher.rasi
 rofi -rasi-validate /usr/share/timor/search.rasi
+phase=compositor
+# Parse the shipping GLX / animation configuration on the private X server.
+picom --config assets/picom.conf --diagnostics >"$XDG_RUNTIME_DIR/picom-info"
 phase=settings
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center &
@@ -20,6 +23,9 @@ sleep .35
 python3 scripts/capture.py settings
 # Activating the center a second time must return promptly and reuse its window.
 timeout 10s /overlay/usr/local/bin/timor-center
+phase=dock
+echo "GUI test $phase"
+bash scripts/check-dock.sh
 test "$(xdotool search --onlyvisible --name 'Системные настройки' | wc -l)" -eq 1
 kill "$pid"
 wait "$pid" || true
@@ -168,7 +174,7 @@ if [[ $1 == set ]];then echo "$3" >"$HOME/$2";exit;fi
 if [[ -f "$HOME/$2" ]];then cat "$HOME/$2";exit;fi
 case "$2" in
  dock) echo 44;; edge) echo bottom;; hide) echo intelligent;;
- zoom) echo true;; pinned) echo false;; magnification) echo 126;; *) exit 2;;
+ zoom|tile) echo true;; pinned|lock-dock|local-apps) echo false;; magnification) echo 126;; *) exit 2;;
 esac
 MOCK
     printf '%s\n' '#!/bin/bash' 'echo "$1" >"$HOME/.config/timor/effects"' >"$HOME/bin/timor-effects"
@@ -192,6 +198,11 @@ MOCK
     test "$(cat "$cfg/theme")" = light
     test "$(cat "$HOME/dock")" = 58
     test "$(cat "$cfg/widgets")" = '1 0 0'
+    sed -e '1s/Desktop 2/Desktop 1/' -e '/^local-apps=/d;/^lock-dock=/d;/^tile=/d' "$HOME/test.timor" >"$HOME/legacy.timor"
+    echo true >"$HOME/lock-dock"
+    timor-center --restore-desktop "$HOME/legacy.timor"
+    grep -qx true "$HOME/lock-dock"
+    timor-center --undo-desktop
     echo 'dock=9000' >>"$HOME/test.timor"
     if timor-center --restore-desktop "$HOME/test.timor"; then exit 1;fi
     test "$(cat "$HOME/dock")" = 58

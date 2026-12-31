@@ -99,3 +99,16 @@
 #spectrum-bar #spectrum-choice {background:transparent; color:#b5bfd2;}
 #spectrum-bar #spectrum-choice:hover {background:alpha(white,.1);color:white;}
 #spectrum-bar #spectrum-on {background:#29334a; color:white;}
+
+#segments {background:alpha(@theme_fg_color,.07);border-radius:9px;padding:2px;}
+#segment, #segment-on {
+  padding:3px 9px;min-height:21px;min-width:24px;
+  font:500 12px Inter;box-shadow:none;background:none;border:0;border-radius:7px;
+}
+#segment:hover {background:alpha(@theme_fg_color,.075);}
+#segment-on {background:@timor_accent;color:white;box-shadow:0 1px 3px alpha(black,.1);}
+#edge-options #segment, #edge-options #segment-on {
+  padding:5px 3px;border-radius:12px;border:2px solid transparent;
+}
+#edge-options #segment-on {background:alpha(@timor_accent,.085);border-color:@timor_accent;color:@timor_accent;box-shadow:none;}
+#segment:focus, #segment-on:focus {outline:1px solid alpha(@theme_fg_color,.6);outline-offset:-3px;}
