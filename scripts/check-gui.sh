@@ -118,6 +118,57 @@ for before, after in zip(frames, frames[1:]):
 CHECK_STORE
 kill "$pid"
 wait "$pid" || true
+phase=recovery
+echo "GUI test $phase"
+timor-restore &
+pid=$!
+timeout 12s xdotool search --sync --onlyvisible --name '^Установка и восстановление$' >/dev/null
+sleep .45
+kill -0 "$pid"
+python3 scripts/capture.py recovery
+kill "$pid"
+wait "$pid" || true
+# Exercise the compiled profile codec and undo against isolated settings adapters.
+(
+    export HOME="$XDG_RUNTIME_DIR/profile-test"
+    cfg="$HOME/.config/timor"
+    mkdir -p "$cfg" "$HOME/bin"
+    export PATH="$HOME/bin:$PATH"
+    cat > "$HOME/bin/timor-setting" <<'MOCK'
+#!/bin/bash
+if [[ $1 == set ]];then echo "$3" >"$HOME/$2";exit;fi
+if [[ -f "$HOME/$2" ]];then cat "$HOME/$2";exit;fi
+case "$2" in
+ dock) echo 44;; edge) echo bottom;; hide) echo intelligent;;
+ zoom) echo true;; pinned) echo false;; magnification) echo 126;; *) exit 2;;
+esac
+MOCK
+    printf '%s\n' '#!/bin/bash' 'echo "$1" >"$HOME/.config/timor/effects"' >"$HOME/bin/timor-effects"
+    printf '%s\n' '#!/bin/bash' 'exit 0' >"$HOME/bin/timor-look"
+    cp "$HOME/bin/timor-look" "$HOME/bin/systemctl"
+    chmod +x "$HOME/bin/"*
+    printf '1 0 1\n3 9000 30\n' >"$cfg/widgets"
+    printf 'dark\n' >"$cfg/theme"
+    printf '/home/example/private-image.jpg\n' >"$cfg/wall"
+    timor-center --save-desktop "$HOME/test.timor"
+    if grep -Fq 'private-image' "$HOME/test.timor"; then exit 1;fi
+    printf 'light\n' >"$cfg/theme"
+    printf '58\n' >"$HOME/dock"
+    printf '1 0 0\n' >"$cfg/widgets"
+    timor-center --restore-desktop "$HOME/test.timor"
+    test "$(cat "$cfg/theme")" = dark
+    test "$(cat "$HOME/dock")" = 44
+    grep -qx '3 9000 30' "$cfg/widgets"
+    grep -Fq 'private-image.jpg' "$cfg/wall"
+    timor-center --undo-desktop
+    test "$(cat "$cfg/theme")" = light
+    test "$(cat "$HOME/dock")" = 58
+    test "$(cat "$cfg/widgets")" = '1 0 0'
+    echo 'dock=9000' >>"$HOME/test.timor"
+    if timor-center --restore-desktop "$HOME/test.timor"; then exit 1;fi
+    test "$(cat "$HOME/dock")" = 58
+    echo 'Desktop export, restore, undo and invalid profile checks passed'
+)
 phase=power
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --power &

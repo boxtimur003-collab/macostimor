@@ -10,8 +10,10 @@ mod power;
 mod preferences;
 mod prism;
 mod quick;
+mod recovery;
 mod settings;
 mod silk;
+mod snapshot;
 mod store;
 mod widgets;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -428,8 +430,8 @@ static PAGES: &[Page] = &[
                 &["timor-action", "performance"],
             ),
             Tile(
-                "Резервные копии",
-                "Файлы и оформление",
+                "Установка и восстановление",
+                "Резервные копии  ·  Win + R",
                 "document-save-as",
                 &["timor-restore"],
             ),
@@ -702,6 +704,13 @@ fn main() {
         Some("--desktop-widgets") => unsafe { widgets::run() },
         Some("--power") => unsafe { power::run() },
         Some("--control") => unsafe { quick::run() },
+        Some("--recovery") => unsafe { recovery::run() },
+        Some(mode @ ("--save-desktop" | "--restore-desktop" | "--undo-desktop")) => {
+            if let Err(e) = snapshot::run(mode, std::env::args_os().nth(2)) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
         Some("--store") => unsafe { store::run(false) },
         Some("--updates") => unsafe { store::run(true) },
         Some("--files") => unsafe { files::run() },

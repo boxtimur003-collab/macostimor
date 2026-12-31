@@ -1,6 +1,40 @@
 #!/bin/bash
 set -eu
-choice=$(printf '%s\n' 'Сохранить оформление' 'Восстановить оформление' 'Анализ файлов' 'Резервные копии документов' | rofi -dmenu -no-custom -format i -p 'Данные' -theme /usr/share/timor/search.rasi) || exit 0
+umask 077
+cfg="$HOME/.config/timor"
+action=${1:-window}
+case "$action" in
+ window) exec timor-center --recovery;;
+ legacy) ;;
+ export|import|undo)
+    exec 9>"$XDG_RUNTIME_DIR/timor-recovery.lock"
+    flock -n 9 || { zenity --info --text='Завершите предыдущее действие.'; exit 0; }
+    case "$action" in
+      export)
+        folder=$(zenity --file-selection --directory --title='Сохранить копию на отдельном накопителе') || exit 0
+        args=(--save-desktop "$folder/Timor-$(date +%Y%m%d-%H%M%S).timor")
+        result="Копия сохранена. Документы и личный фон в неё не входят.";;
+      import)
+        file=$(zenity --file-selection --title='Выберите копию настроек' --file-filter='Рабочий стол | *.timor') || exit 0
+        zenity --question --default-cancel --title='Восстановить рабочий стол?' --text='Оформление, Dock, виджеты и пункт управления изменятся. Текущие параметры сохранятся для отката. Личный фон останется на месте.' --ok-label='Восстановить' || exit 0
+        args=(--restore-desktop "$file")
+        result="Настройки восстановлены. Заново откройте окна, чтобы увидеть все изменения.";;
+      undo)
+        [[ -f "$cfg/previous.timor" ]] || { zenity --info --text='В этом профиле ещё не восстанавливали рабочий стол.'; exit 0; }
+        zenity --question --default-cancel --title='Вернуть настройки?' --text='Текущие настройки рабочего стола будут заменены параметрами до последнего импорта.' --ok-label='Вернуть' || exit 0
+        args=(--undo-desktop)
+        result="Предыдущие настройки возвращены.";;
+    esac
+    if detail=$(timor-center "${args[@]}" 2>&1);then
+        zenity --info --no-markup --title='Рабочий стол' --text="$result"
+    else
+        zenity --error --no-markup --title='Рабочий стол' --text="$(printf '%s\n' "$detail" | tail -n 2)"
+        exit 1
+    fi
+    exit 0;;
+ *) exit 2;;
+esac
+choice=$(printf '%s\n' 'Сохранить оформление' 'Восстановить оформление' | rofi -dmenu -no-custom -format i -p 'Данные' -theme /usr/share/timor/search.rasi) || exit 0
 cfg="$HOME/.config/timor"
 case $choice in
  0)
@@ -25,6 +59,4 @@ case $choice in
         [[ ${d[1]} == auto ]] || timor-look "${d[1]}"
         timor-effects "${d[3]}"
     else zenity --error --text='Неподходящий файл оформления.'; fi;;
- 2) exec baobab;;
- 3) exec deja-dup;;
 esac

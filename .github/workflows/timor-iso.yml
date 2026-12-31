@@ -9,9 +9,9 @@ name: Timor OS Live
         type: boolean
         default: false
       installer:
-        description: 'Экспериментальный ISO с Calamares, без сборки FAT32'
+        description: 'Включить мастер установки в полный ISO'
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 115
     env:
-      INSTALLER: ${{ inputs.installer && 'true' || 'false' }}
+      INSTALLER: ${{ (github.event_name == 'push' || inputs.installer) && 'true' || 'false' }}
       EXTRAS: ${{ inputs.extras && 'true' || 'false' }}
     steps:
       - name: Checkout Timor OS sources
@@ -48,6 +48,7 @@ jobs:
           docker rm "$id"
           test -s screenshots/gtk/gallery.png
           test -s screenshots/gtk/photos.png
+          test -s screenshots/gtk/recovery.png
           test -s screenshots/gtk/store.png
           test -s screenshots/gtk/store-search.png
           test -s screenshots/gtk/updates.png
@@ -72,7 +73,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Verify the UEFI file bundle
-        if: env.INSTALLER != 'true'
         run: (cd usb/Timor-USB && sha256sum -c ../SHA256SUMS.txt)
       - name: Install virtual machine tools
         run: |
@@ -81,14 +81,14 @@ jobs:
       - name: Boot the ISO in QEMU using BIOS
         id: bios
         timeout-minutes: 9
-        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.8.0-amd64.iso bios
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.9.0-amd64.iso bios
       - name: Boot the ISO in QEMU using UEFI
         if: always() && !cancelled() && steps.bios.outcome != 'skipped'
         timeout-minutes: 9
-        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.8.0-amd64.iso uefi
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.9.0-amd64.iso uefi
       - name: Boot the FAT32 file bundle as a virtual USB stick
         id: usb
-        if: always() && !cancelled() && env.INSTALLER != 'true' && steps.bios.outcome != 'skipped'
+        if: always() && !cancelled() && steps.bios.outcome != 'skipped'
         timeout-minutes: 10
         run: /usr/bin/python3 scripts/boot.py usb usb
       - name: Save tested USB files for UEFI

@@ -1,0 +1,28 @@
+#!/bin/bash
+# The preflight only reads device information. Partition choices belong to Calamares.
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin
+title='Установка Timor OS'
+fail() {
+    zenity --error --title="$title" --no-markup --text="$1"
+    exit 1
+}
+exec 9>"$XDG_RUNTIME_DIR/timor-install.lock"
+flock -n 9 || fail 'Окно установки уже открыто.'
+medium=/run/live/medium
+grep -qw 'boot=live' /proc/cmdline && [[ -s "$medium/live/filesystem.squashfs" && -d "$medium/pool" && -d "$medium/dists" ]] ||
+    fail 'Загрузитесь с полного образа ISO. Комплект FAT32 предназначен для Live-сеанса.'
+[[ -x /usr/bin/calamares-install-debian && -s /etc/calamares/settings.conf ]] ||
+    fail 'В этом образе нет установщика.'
+disks=$(lsblk -d -n -o TYPE,RO,NAME,SIZE,MODEL | awk '$1=="disk" && $2==0 { $1=$2=""; print }')
+[[ -n "$disks" ]] || fail 'Нет доступных дисков для установки.'
+mode=BIOS
+[[ -d /sys/firmware/efi ]] && mode=UEFI
+zenity --question --no-markup --default-cancel --width=510 --title="$title" --ok-label='Открыть мастер' --cancel-label='Отмена' --text="Режим загрузки    $mode
+Диски с разрешённой записью, включая подключённые USB
+$disks
+
+Проверьте резервные копии и питание. Выбор диска и разметка выполняются в мастере Debian. Удаление разделов уничтожит данные на них.
+
+Установка экспериментальная. Для первой проверки используйте пустой виртуальный диск." || exit 0
+/usr/bin/calamares-install-debian

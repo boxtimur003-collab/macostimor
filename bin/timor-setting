@@ -72,7 +72,7 @@ case "$key" in
       magnification) prop=zoom-percent; [[ $action == get ]] || allowed 110 126 150 175;;
       zoom) prop=zoom-enabled;;
     esac
-    if [[ $action == get ]];then gsettings get "$dock" "$prop" | tr -d "'"
+    if [[ $action == get ]];then gsettings get "$dock" "$prop" | sed -E "s/^(uint32 |int32 )//;s/'//g"
     else
         gsettings set "$dock" "$prop" "$value"
         if [[ $key == zoom && -f "$cfg/zoom-before-quiet" ]];then

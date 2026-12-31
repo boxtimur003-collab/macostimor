@@ -202,7 +202,7 @@ RestartSec=3s
 """)
 write('usr/share/applications/timor-updates.desktop',desktop('Обновления','timor-center --updates','system-software-update'))
 write('usr/share/applications/timor-widgets.desktop',desktop('Виджеты рабочего стола','timor-widgets','preferences-desktop'))
-write('usr/share/applications/timor-restore.desktop',desktop('Данные и копии','timor-restore','document-save-as'))
+write('usr/share/applications/timor-restore.desktop',desktop('Установка и восстановление','timor-restore','drive-harddisk'))
 write('usr/share/applications/timor-share.desktop',desktop('Передать по Bluetooth','blueman-sendto','bluetooth'))
 write('usr/share/applications/timor-notify.desktop',desktop('Не беспокоить','timor-action focus','preferences-desktop-notification'))
 write('usr/share/applications/timor-power.desktop',desktop('Сведения о компьютере','timor-action about','computer'))

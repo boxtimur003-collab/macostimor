@@ -30,6 +30,13 @@ def run(iso, mode, out, tmp):
               '-device','usb-storage,drive=stick,bus=xhci.0,bootindex=1,removable=on']
     else:
         cmd+=['-boot','order=d','-cdrom',str(iso)]
+    test_preflight = mode == 'uefi' and os.environ.get('INSTALLER') == 'true'
+    if test_preflight:
+        # Blank sparse file in this run's TemporaryDirectory. Never pass a host device.
+        target = tmp/'blank.raw'
+        with target.open('xb') as f:
+            f.truncate(32 * (1 << 30))
+        cmd+=['-drive',f'if=virtio,format=raw,snapshot=on,file={target}']
     if mode in ('uefi','usb'):
         ovmf=Path('/usr/share/OVMF')
         shutil.copyfile(ovmf/'OVMF_VARS_4M.fd',tmp/'vars.fd')
@@ -105,7 +112,19 @@ def run(iso, mode, out, tmp):
                     time.sleep(1)
                     base=frame('before-widgets')
                     key('meta_l','w')
-                    changed(base,'gallery',1.25)
+                    gallery = changed(base,'gallery',1.25)
+                    key('meta_l','r')
+                    recovery = changed(gallery,'recovery',1)
+                    if test_preflight:
+                        time.sleep(2)
+                        check = frame('before-preflight')
+                        key('ctrl','i')
+                        changed(check,'preflight',0.8)
+                        time.sleep(2)
+                        frame('installer-check')
+                        key('esc')
+                        time.sleep(2)
+                        frame('after-cancel')
                     return
             raise RuntimeError('Desktop not detected within 360 seconds. Inspect latest.png.')
     finally:

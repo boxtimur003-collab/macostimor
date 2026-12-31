@@ -138,7 +138,10 @@ with tempfile.TemporaryDirectory() as work:
     assert 'video/mp4' in mime
     for app in ('store','updates'):
         assert section(stage/f'usr/share/applications/timor-{app}.desktop','Desktop Entry')['Exec'] == f'timor-center --{app}'
-    assert (stage/'usr/local/bin/timor-package').is_file()
+    for cmd in ('timor-package','timor-install','timor-restore'):
+        assert (stage/'usr/local/bin'/cmd).is_file()
+    assert '<Super>r' in read(stage/'usr/local/bin/timor-session')
+    assert section(stage/'usr/share/applications/timor-restore.desktop','Desktop Entry')['Exec']=='timor-restore'
     assert '<Super>u' in read(stage/'usr/local/bin/timor-session')
     photos = section(stage/'usr/share/applications/timor-photos.desktop', 'Desktop Entry')
     assert photos['Exec'] == 'timor-center --photos %f'

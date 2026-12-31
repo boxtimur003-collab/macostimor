@@ -38,13 +38,22 @@ grub2-common
 dosfstools
 os-prober
 PACKAGES
-    printf '%s\n' grub-pc >config/package-lists/bios.list.binary
-    printf '%s\n' grub-efi-amd64 grub-efi-amd64-signed shim-signed >config/package-lists/uefi.list.binary
+    printf '%s\n' grub-pc cryptsetup-initramfs >config/package-lists/bios.list.binary
+    printf '%s\n' grub-efi grub-efi-amd64 grub-efi-amd64-signed shim-signed >config/package-lists/uefi.list.binary
 fi
 if [[ ${EXTRAS:-false} == true ]];then
     printf '%s\n' kdeconnect wine wine64 easyeffects timeshift xfce4-weather-plugin >config/package-lists/extra.list.chroot
 fi
 lb build
+if [[ ${INSTALLER:-false} == true ]]; then
+    test -d binary/dists/trixie/main
+    for package in grub-pc grub-efi grub-efi-amd64; do
+        test -n "$(find binary/pool -type f -name "$package"'_*.deb' -print -quit)" || {
+            echo "Missing offline installer package $package"; exit 1;
+        }
+    done
+    echo 'Verified offline installer repository for BIOS and UEFI'
+fi
 iso=timor-amd64.hybrid.iso
 test -s "$iso"
 xorriso -indev "$iso" -report_el_torito plain > /out/boot.txt
@@ -57,10 +66,9 @@ test -f chroot.packages.live && cp chroot.packages.live /out/packages.txt
 if [ ! -s /out/packages.txt ]; then
     chroot chroot dpkg-query -W >/out/packages.txt
 fi
-mv "$iso" /out/Timor-OS-0.8.0-amd64.iso
+mv "$iso" /out/Timor-OS-0.9.0-amd64.iso
 cd /out
-sha256sum Timor-OS-0.8.0-amd64.iso >SHA256SUMS.txt
+sha256sum Timor-OS-0.9.0-amd64.iso >SHA256SUMS.txt
 cat SHA256SUMS.txt
-if [[ ${INSTALLER:-false} != true ]]; then
-    python3 /source/scripts/usb.py /build/binary /usb "$params"
-fi
+# The FAT32 bundle remains Live-only, without the ISO's offline package archive.
+python3 /source/scripts/usb.py /build/binary /usb "$params"

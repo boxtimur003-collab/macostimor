@@ -277,6 +277,9 @@ struct Runtime {
     focus: Focus,
     last_cpu: Option<(u64, u64)>,
     sample: u64,
+    media_due: u64,
+    battery_due: u64,
+    quiet: bool,
     screen: [i32; 4],
     dark: bool,
     drag: Option<(usize, i32, i32, i32, i32)>,
@@ -292,6 +295,9 @@ impl Default for Runtime {
             focus: Focus::default(),
             last_cpu: None,
             sample: 0,
+            media_due: 0,
+            battery_due: 0,
+            quiet: false,
             screen: [0; 4],
             dark: false,
             drag: None,
@@ -469,7 +475,7 @@ unsafe fn click(a: &mut Runtime, i: usize, x: f64, y: f64) {
             } else {
                 launch("celluloid", &[])
             }
-            a.sample = 0;
+            a.media_due = 0;
         }
         0 | 5 => launch("xfce4-taskmanager", &[]),
         3 | 6 => launch("orage", &[]),
@@ -575,6 +581,21 @@ unsafe fn window(i: usize) -> (Widget, Widget) {
     }
     (win, image)
 }
+// Keep interactive timers at 1 Hz, and poll slow sources independently.
+fn media_interval(quiet: bool, playing: bool) -> u64 {
+    match (quiet, playing) {
+        (false, true) => 5,
+        (true, true) => 10,
+        (false, false) => 12,
+        (true, false) => 25,
+    }
+}
+#[test]
+fn idle_player_backs_off() {
+    assert!(media_interval(false, false) > media_interval(false, true));
+    assert!(media_interval(true, false) > media_interval(false, false));
+    assert!(media_interval(true, true) < media_interval(true, false));
+}
 unsafe extern "C" fn tick(_: Widget) -> i32 {
     APP.with(|cell| {
         let mut a = cell.borrow_mut();
@@ -595,6 +616,8 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
             a.layout = next;
             a.screen = rect;
             a.sample = 0;
+            a.media_due = 0;
+            a.battery_due = 0;
             for i in 0..NUM {
                 if next.pos[i].is_none() && !a.windows[i].is_null() {
                     gtk_widget_destroy(a.windows[i]);
@@ -610,23 +633,19 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
         }
         let last_clock = (a.reading.hour, a.reading.minute, a.reading.day);
         let last_theme = a.dark;
-        let sampled = ts >= a.sample;
+        let sampled = ts >= a.sample || a.sample.saturating_sub(ts) > 15;
+        let old_load = (a.reading.ram, a.reading.power, a.reading.cpu);
         let mut track_changed = false;
         if a.focus.tick(ts) {
             launch("notify-send", &["Фокус", "Время вышло. Сделайте перерыв."])
         }
-        if ts >= a.sample {
+        if sampled {
+            a.quiet = fs::read_to_string(dir().join("effects")).is_ok_and(|s| s.trim() == "quiet");
             a.dark = dark(a.layout);
             if a.layout.pos[0].is_some() {
                 a.reading.ram = fs::read_to_string("/proc/meminfo")
                     .ok()
                     .and_then(|v| memory(&v))
-            }
-            if a.layout.pos[2].is_some() {
-                music()
-            }
-            if a.layout.pos[4].is_some() {
-                a.reading.power = battery()
             }
             if a.layout.pos[5].is_some() {
                 let current = fs::read_to_string("/proc/stat")
@@ -641,10 +660,23 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
                 });
                 a.last_cpu = current;
             }
-            a.sample = ts + 5;
+            a.sample = ts + if a.quiet { 15 } else { 5 };
+        }
+        if a.layout.pos[4].is_some()
+            && (ts >= a.battery_due || a.battery_due.saturating_sub(ts) > 60)
+        {
+            a.reading.power = battery();
+            a.battery_due = ts + if a.quiet { 60 } else { 30 };
+        }
+        if a.layout.pos[2].is_some() && (ts >= a.media_due || a.media_due.saturating_sub(ts) > 25) {
+            music();
+            a.media_due = ts + media_interval(a.quiet, a.reading.playing);
         }
         let latest = PLAYER.lock().ok().and_then(|mut data| data.take());
         if let Some(track) = latest {
+            if track.playing != a.reading.playing {
+                a.media_due = ts + media_interval(a.quiet, track.playing);
+            }
             let old = &a.reading;
             track_changed = old.track != track.title
                 || old.artist != track.artist
@@ -660,7 +692,9 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
             a.reading.elapsed += 1;
             track_changed = true;
         }
-        if a.layout.pos[3].is_some() || a.layout.pos[6].is_some() {
+        if (changed || sampled || ts % 60 == 0)
+            && (a.layout.pos[3].is_some() || a.layout.pos[6].is_some())
+        {
             update_clock(&mut a.reading);
         }
         let clock_changed = last_clock != (a.reading.hour, a.reading.minute, a.reading.day);
@@ -679,7 +713,10 @@ unsafe extern "C" fn tick(_: Widget) -> i32 {
                     1 => timer_changed,
                     2 => track_changed,
                     3 | 6 => clock_changed,
-                    _ => sampled,
+                    0 => old_load.0 != a.reading.ram,
+                    4 => old_load.1 != a.reading.power,
+                    5 => old_load.2 != a.reading.cpu,
+                    _ => false,
                 };
                 if fresh || changed || last_theme != a.dark || dirty {
                     paint(&mut a, i);

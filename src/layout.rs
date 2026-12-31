@@ -39,7 +39,7 @@ impl Layout {
     pub fn load() -> Self {
         Self::decode(&fs::read_to_string(dir().join("widgets")).unwrap_or_default())
     }
-    fn decode(raw: &str) -> Self {
+    pub(crate) fn decode(raw: &str) -> Self {
         let mut v = Self::default();
         let mut lines = raw.lines();
         let vals = |s: &str| {
@@ -66,7 +66,7 @@ impl Layout {
         }
         v
     }
-    fn encode(&self) -> String {
+    pub(crate) fn encode(&self) -> String {
         let mut raw = format!("{} {} {}\n", self.size, self.mode, self.visible as u8);
         for (n, item) in self.pos.iter().enumerate() {
             if let Some((x, y)) = item {

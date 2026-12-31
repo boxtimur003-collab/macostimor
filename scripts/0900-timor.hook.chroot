@@ -6,10 +6,20 @@ export LC_ALL=C.UTF-8
 for tool in thunar xfce4-screensaver-command rofi xcape xfconf-query xrandr \
     dbus-run-session timor-session timor-lock timor-center timor-apps timor-look mousepad nm-applet Xorg \
     timor-setting timor-preview timor-effects timor-action xfce4-notes powerprofilesctl picom qalc \
-    timor-package xfce4-terminal python3 gnome-software gio wmctrl playerctl brightnessctl pactl mpv catfish xfce4-clipman flatpak blueman-sendto deja-dup; do
+    timor-install timor-restore lsblk zenity timor-package xfce4-terminal python3 gnome-software gio wmctrl playerctl brightnessctl pactl mpv catfish xfce4-clipman flatpak blueman-sendto deja-dup; do
     command -v "$tool" >/dev/null || { echo "Missing command $tool"; exit 1; }
 done
 timor-center --check
+if [[ -x /usr/bin/calamares ]]; then
+    for exe in calamares-install-debian pkexec xhost sudo; do command -v "$exe"; done
+    test -s /etc/calamares/settings.conf
+    test -s /etc/calamares/modules/unpackfs.conf
+    # Route launcher entries through the Live medium check and confirmation.
+    sed -i 's|^Exec=.*|Exec=timor-install|;s|^Name=.*|Name=Install Timor OS|;s|^Name\[ru\]=.*|Name[ru]=Установить Timor OS|' /usr/share/applications/calamares-install-debian.desktop
+    sed -i 's/^prompt-install:.*/prompt-install: true/' /etc/calamares/settings.conf
+    sed -i -E 's/^( +)(productName|shortProductName):.*/\1\2: Timor OS/; s/^( +)(versionedName|shortVersionedName):.*/\1\2: Timor OS 0.9.0/' /etc/calamares/branding/debian/branding.desc
+    echo 'Verified Calamares and Timor installer launcher'
+fi
 test -f /usr/share/xsessions/xfce.desktop
 test -f /usr/share/themes/Orchis-Dark/gtk-3.0/gtk.css
 test -f /usr/share/plank/themes/Timor-Light/dock.theme
@@ -51,4 +61,4 @@ systemctl set-default graphical.target
 rsvg-convert /usr/share/plymouth/themes/timor/line.svg -o /usr/share/plymouth/themes/timor/line.png
 plymouth-set-default-theme timor
 update-initramfs -u -k all
-printf '%s\n' 'Timor OS Live 0.8.0' >/etc/timor-release
+printf '%s\n' 'Timor OS Live 0.9.0' >/etc/timor-release
