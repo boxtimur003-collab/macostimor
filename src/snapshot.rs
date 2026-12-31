@@ -263,15 +263,18 @@ mod tests {
     }
     #[test]
     fn reject_invalid_preferences() {
+        let mut bad_opacity = sample();
+        bad_opacity.insert("opacity".into(), "1000".into());
         let s = encode(&sample());
         for v in [
             s.replace("wall=auto", "wall=/tmp/file"),
             s.replace("dock=44", "dock=1"),
-            s.replace("opacity=89", "opacity=1000"),
+            encode(&bad_opacity),
             s.clone() + "theme=dark\n",
             s.clone() + "other=hello\n",
             s.replace("theme=light\n", ""),
         ] {
+            assert_ne!(s, v, "test must modify the profile");
             assert!(decode(&v).is_err())
         }
     }
