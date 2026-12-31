@@ -81,7 +81,32 @@ fn status(live: bool, image: bool, installer: bool) -> (&'static str, bool) {
         ("Сначала проверьте диски и резервные копии", true)
     }
 }
-fn disk_rows(output: &str) -> Vec<String> {
+fn live_devices() -> Vec<String> {
+    let source = Command::new("findmnt")
+        .args(["-rn", "-o", "SOURCE", "--mountpoint", "/run/live/medium"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .unwrap_or_default();
+    let path = source.trim();
+    if !path.starts_with("/dev/") {
+        return vec![];
+    }
+    Command::new("lsblk")
+        .args(["-srno", "KNAME", "--", path])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+fn disk_rows(output: &str, media: &[String]) -> Vec<String> {
     output
         .lines()
         .filter_map(|line| {
@@ -90,6 +115,13 @@ fn disk_rows(output: &str) -> Vec<String> {
                 return None;
             }
             let name = cols.next()?;
+            if ["zram", "ram", "fd", "loop"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || media.iter().any(|device| device == name)
+            {
+                return None;
+            }
             let size = cols.next()?;
             let model = cols.collect::<Vec<_>>().join(" ");
             let model: String = model.chars().filter(|c| !c.is_control()).take(38).collect();
@@ -99,9 +131,17 @@ fn disk_rows(output: &str) -> Vec<String> {
 }
 #[test]
 fn writable_disks_only() {
-    let rows=disk_rows("disk 0 vda 32G Virtual Drive\ndisk 1 sdb 4G USB\nloop 0 loop1 2G\nrom 0 sr0 1G DVD\ndisk 0 nvme0n1 512G");
+    let rows=disk_rows("disk 0 vda 32G Virtual Drive\ndisk 1 sdb 4G USB\nloop 0 loop1 2G\nrom 0 sr0 1G DVD\ndisk 0 nvme0n1 512G", &[]);
     assert_eq!(rows.len(), 2);
     assert!(rows[0].contains("Virtual Drive") && rows[1].contains("nvme0n1"))
+}
+#[test]
+fn no_install_target_on_live_media_or_memory() {
+    let media = vec!["sda1".to_string(), "sda".to_string()];
+    let only_virtual = "disk 0 fd0 4K\ndisk 0 zram0 493M\ndisk 0 ram0 32G\ndisk 0 sda 16G Live USB";
+    assert!(disk_rows(only_virtual, &media).is_empty());
+    let list = format!("{only_virtual}\ndisk 0 vda 32G");
+    assert_eq!(disk_rows(&list, &media), disk_rows("disk 0 vda 32G", &[]));
 }
 // Called by timor-install after verifying the Live medium. No writes or partition selection here.
 pub unsafe fn preflight() -> bool {
@@ -114,7 +154,7 @@ pub unsafe fn preflight() -> bool {
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| disk_rows(&String::from_utf8_lossy(&o.stdout)))
+        .map(|o| disk_rows(&String::from_utf8_lossy(&o.stdout), &live_devices()))
         .unwrap_or_default();
     let d = gtk_dialog_new();
     gtk_window_set_title(d, s("Проверка дисков").as_ptr());
@@ -144,7 +184,7 @@ pub unsafe fn preflight() -> bool {
     } else {
         label(
             body,
-            "Диски с разрешённой записью, включая подключённые USB",
+            "Доступные диски. Проверьте размер и модель перед выбором.",
             "description",
         );
         let list = gtk_box_new(1, 6);

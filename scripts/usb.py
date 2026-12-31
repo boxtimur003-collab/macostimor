@@ -59,15 +59,15 @@ def bundle(binary, output, args):
     persistent = args.replace('nopersistence','persistence persistence-storage=file persistence-media=removable-usb persistence-label=timor-home')
     config.write_text(f"""set timeout=6
 set default=0
-menuentry 'Timor OS Live 0.9.1' {{
+menuentry 'Timor OS Live 0.9.2' {{
     linux /live/vmlinuz {args}
     initrd /live/initrd.img
 }}
-menuentry 'Timor OS Live 0.9.1 - persistent home (second USB)' {{
+menuentry 'Timor OS Live 0.9.2 - persistent home (second USB)' {{
     linux /live/vmlinuz {persistent}
     initrd /live/initrd.img
 }}
-menuentry 'Timor OS Live 0.9.1 - basic graphics' {{
+menuentry 'Timor OS Live 0.9.2 - basic graphics' {{
     linux /live/vmlinuz {args} nomodeset
     initrd /live/initrd.img
 }}
