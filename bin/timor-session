@@ -21,6 +21,7 @@ shortcut '<Super>space' timor-search
 shortcut '<Super>e' timor-files
 shortcut '<Super>a' timor-control
 shortcut '<Super>i' timor-center
+shortcut '<Super>F1' 'timor-center --menu'
 shortcut '<Super>b' 'timor-center --dock'
 shortcut '<Super>j' 'timor-center --spectrum'
 shortcut '<Super>u' 'timor-center --updates'

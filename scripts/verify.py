@@ -49,7 +49,9 @@ assert package['rust-version'] == '1.85'
 version = package['version']
 assert tomllib.loads(read(ROOT/'Cargo.lock'))['package'][0]['version'] == version
 assert f'Timor OS Live {version}' in read(ROOT/'README.md')
-assert '0.5' in read(ROOT/'ROADMAP.md')
+for release in ['1.0',*[f'1.{v}' for v in range(1,10)],'2.0']:
+    assert release in read(ROOT/'ROADMAP.md')
+assert 'Timor OS '+version in read(ROOT/'scripts/0900-timor.hook.chroot')
 for path in ('scripts/build.sh','.github/workflows/timor-iso.yml'):
     assert f'Timor-OS-{version}-amd64.iso' in read(ROOT/path), path
 for path in ('scripts/usb.py','scripts/0900-timor.hook.chroot'):
@@ -77,6 +79,8 @@ with tempfile.TemporaryDirectory() as work:
         ET.parse(icon)
     for position in ('left','bottom','right'):
         ET.parse(stage/f'usr/share/timor/dock-{position}.svg')
+    for name in ('menu','files','notes','calendar','photos','video','calc','edit','zip','term','spectrum','store','settings','widget','control','find','update','repair'):
+        assert (stage/f'usr/share/icons/hicolor/scalable/apps/timor-{name}.svg').exists()
     for mode in ('Dark','Light'):
         theme=section(stage/f'usr/share/plank/themes/Timor-{mode}/dock.theme','PlankDockTheme')
         assert 0 < float(theme['TopPadding']) < float(theme['BottomPadding']) <= 3
@@ -92,6 +96,7 @@ with tempfile.TemporaryDirectory() as work:
     panel = ET.parse(stage/'etc/xdg/xfce4/panel/default.xml')
     ids = [v.attrib['value'] for v in panel.findall(".//property[@name='plugin-ids']/value")]
     plugins = panel.findall("./property[@name='plugins']/property")
+    assert 'timor-center --menu' in read(cfg/'xfce4/panel/launcher-1/timor-1.desktop')
     assert len(ids) == len(plugins) == len(set(ids))
     for i, p in zip(ids, plugins):
         assert p.attrib['name'] == 'plugin-'+i
@@ -130,7 +135,8 @@ with tempfile.TemporaryDirectory() as work:
     for theme in ('launcher.rasi', 'search.rasi'):
         assert read(stage/'usr/share/timor'/theme) == read(ROOT/'assets'/theme)
     launcher = read(stage/'usr/local/bin/timor-apps')
-    assert '-modes drun,window' in launcher and 'Control+Tab' in launcher
+    assert (stage/'usr/local/bin/timor-grid').exists()
+    assert '-modes apps:timor-grid,window' in launcher and 'Control+Tab' in launcher
     assert 'mode-switcher' in read(stage/'usr/share/timor/launcher.rasi')
     for key in ('position','zoom-enabled','zoom-percent','hide-mode','pinned-only'):
         assert 'prop=' + key in read(stage/'usr/local/bin/timor-setting')

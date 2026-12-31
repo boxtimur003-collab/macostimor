@@ -47,6 +47,8 @@ case "$key" in
     elif [[ $value == true ]];then bluetoothctl power on
     else bluetoothctl power off; fi;;
   connected) nmcli -g NAME connection show --active | sed -n '/^lo$/!p' | paste -sd ', ' -;;
+  kernel) uname -r;;
+  graphics) lspci | awk -F ': ' '/VGA|3D controller|Display controller/{print $NF}' | paste -sd ',' -;;
   device) cat /sys/class/dmi/id/product_name;;
   memory) awk '/MemTotal:/{printf "%.1f ГБ\n",$2/1048576}' /proc/meminfo;;
   cpu) awk -F ': ' '/model name/{print $2;exit}' /proc/cpuinfo;;

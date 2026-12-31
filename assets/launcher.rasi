@@ -1,15 +1,18 @@
+configuration {
+    apps,window { fallback-icon: "timor-grid"; }
+}
 * {
     font: "Inter 12";
     background-color: transparent;
-    text-color: #f9f9ff;
+    text-color: #ffffff;
     accent: #548bff;
     dim: #bcc4de;
 }
 window {
     fullscreen: true;
     transparency: "screenshot";
-    background-color: #101328ee;
-    padding: 5% 7% 3% 7%;
+    background-color: #101429e6;
+    padding: 5% 8% 3% 8%;
 }
 mainbox { children: [ inputbar, mode-switcher, listview, message ]; spacing: 16px; }
 inputbar {
@@ -23,7 +26,7 @@ inputbar {
     spacing: 16px;
 }
 mode-switcher {
-    margin: 0 34%;
+    margin: 0 31%;
     padding: 4px;
     spacing: 4px;
     border-radius: 14px;
@@ -36,7 +39,7 @@ button {
     text-color: @dim;
 }
 button selected { background-color: #ffffff29; text-color: #ffffff; }
-entry { placeholder: "Поиск по названию"; placeholder-color: @dim; }
+entry { placeholder: "Поиск приложений и окон"; placeholder-color: @dim; }
 listview {
     columns: 6;
     lines: 4;
@@ -51,21 +54,21 @@ scrollbar { handle-width: 4px; handle-color: #ffffff55; }
 element {
     orientation: vertical;
     children: [ element-icon, element-text ];
-    padding: 11px 3px;
+    padding: 12px 4px;
     spacing: 8px;
     border-radius: 19px;
 }
 element selected { background-color: #ffffff25; }
-element-icon { size: 64px; horizontal-align: 0.5; }
+element-icon { size: 74px; horizontal-align: 0.5; }
 element-text { horizontal-align: 0.5; vertical-align: 0.5; font: "Inter 11"; }
 message { padding: 6px; }
 textbox { horizontal-align: 0.5; font: "Inter 10"; text-color: @dim; }
 @media (min-height: 1000) {
-    element-icon { size: 78px; }
+    element-icon { size: 88px; }
 }
 @media (max-height: 820) {
-    element-icon { size: 54px; }
-    element { padding: 8px 3px; }
+    element-icon { size: 64px; }
+    element { padding: 10px 3px; }
 }
 @media (max-width: 1100) {
     listview { columns: 4; lines: 4; }

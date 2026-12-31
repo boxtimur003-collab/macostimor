@@ -32,6 +32,25 @@ wait "$pid" || true
 # Exercise the exact GTK gallery, including SVG rendering at desktop size.
 mkdir -p "$HOME/.config/timor"
 printf '1 3 1\n0 0 0\n1 2500 0\n2 0 5200\n3 10000 0\n6 10000 4200\n' >"$HOME/.config/timor/widgets"
+phase=system-menu
+echo "GUI test $phase"
+timor-center --menu &
+pid=$!
+menu=$(timeout 10s xdotool search --sync --onlyvisible --name '^Системное меню$' | head -n 1)
+xdotool windowfocus --sync "$menu"
+sleep .4
+python3 scripts/capture.py system-menu
+xdotool key --clearmodifiers Escape
+wait "$pid"
+timor-action about &
+pid=$!
+about=$(timeout 10s xdotool search --sync --onlyvisible --name '^Об этом компьютере$' | head -n 1)
+xdotool windowfocus --sync "$about"
+sleep .65
+python3 scripts/capture.py about
+xdotool key --clearmodifiers Escape
+wait "$pid"
+echo 'Verified system menu and About window'
 phase=desktop-widgets
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --desktop-widgets &
@@ -281,14 +300,53 @@ test "$(readlink "/proc/$folder_pid/exe")" = /overlay/usr/local/bin/timor-center
 kill "$folder_pid"
 phase=launcher
 echo "GUI test $phase"
-# Compare the two cancel keys in drun mode, without assuming dmenu exit codes.
+# Check the actual Rofi script protocol and applications discovered through GIO.
+mkdir -p "$HOME/.local/share/applications"
+cat > "$HOME/.local/share/applications/grid-fixture.desktop" <<'TESTAPP'
+[Desktop Entry]
+Type=Application
+Name=TimorFixture
+Exec=timor-center --about
+TESTAPP
+python3 - <<'PY'
+import os,subprocess
+rows=subprocess.check_output(['timor-grid'],env={**os.environ,'ROFI_RETV':'0'}).decode().splitlines()
+assert rows[0]=='\0no-custom\x1ftrue'
+assert rows[1].startswith('Файлы\0icon\x1ftimor-files')
+assert len([r for r in rows if '\x1finfo\x1fmain:' in r])==18
+assert any('TimorFixture\0icon\x1ftimor-grid' in r and r.endswith('app:grid-fixture.desktop') for r in rows)
+print('Verified grid targets and fallback icon')
+PY
+timor-apps &
+gridpid=$!
+timeout 15s xdotool search --sync --onlyvisible --class '[Rr]ofi' >/dev/null
+sleep .55
+xdotool type --clearmodifiers --delay 35 'TimorFixture'
+sleep .35
+xdotool key --clearmodifiers Return
+about=$(timeout 12s xdotool search --sync --onlyvisible --name '^Об этом компьютере$' | head -n 1)
+test -n "$about"
+wait "$gridpid"
+xdotool windowfocus --sync "$about"
+xdotool key --clearmodifiers Escape
+rm -- "$HOME/.local/share/applications/grid-fixture.desktop"
+echo 'Verified GIO application launch from grid'
+# Compare the two cancel keys and switch to the window list.
+
 check_close() {
     local key=$1 pid win rc=0
     timor-apps &
     pid=$!
     win=$(timeout 20s xdotool search --sync --onlyvisible --class '[Rr]ofi')
     sleep .5
-    if [[ $key == ctrl+space ]]; then python3 scripts/capture.py launcher; fi
+    if [[ $key == ctrl+space ]]; then
+        python3 scripts/capture.py launcher
+        xdotool key --clearmodifiers ctrl+Tab
+        sleep .35
+        python3 scripts/capture.py window-list
+        xdotool key --clearmodifiers ctrl+Tab
+        sleep .35
+    fi
     xdotool search --onlyvisible --class '[Rr]ofi' >/dev/null
     kill -0 "$pid"
     xdotool key --clearmodifiers "$key"

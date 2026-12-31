@@ -4,6 +4,7 @@ mod coast;
 mod devices;
 mod file_ops;
 mod files;
+mod grid;
 mod layout;
 mod orbit;
 mod power;
@@ -722,6 +723,10 @@ unsafe fn load_css() {
         gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), css, 620);
     }
     g_object_unref(css);
+    let density = gtk_css_provider_new();
+    settings::set_density(density, settings::density() as f64);
+    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), density, 630);
+    g_object_unref(density);
 }
 fn background(theme: &str) -> std::io::Result<()> {
     let mut out = BufWriter::new(std::io::stdout().lock());
@@ -763,6 +768,9 @@ fn main() {
         Some("--updates") => unsafe { store::run(true) },
         Some("--files") => unsafe { files::run() },
         Some("--photos") => unsafe { files::photos::run() },
+        Some("--grid") => grid::run(),
+        Some("--menu") => unsafe { quick::system_menu() },
+        Some("--about") => unsafe { quick::about() },
         Some("--index") => orbit::index(),
         Some("--compute") => orbit::compute(),
         Some("--check") => {

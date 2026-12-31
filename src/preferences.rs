@@ -23,6 +23,8 @@ static ITEMS: &[Preference] = &[
     Preference(4, "device", "Модель", &[]),
     Preference(4, "cpu", "Процессор", &[]),
     Preference(4, "memory", "Оперативная память", &[]),
+    Preference(4, "graphics", "Графика", &[]),
+    Preference(4, "kernel", "Ядро Linux", &[]),
     Preference(4, "session", "Система", &[]),
     Preference(4, "remember", "Запоминать открытые приложения", BOOL),
     Preference(5, "resolution", "Разрешение", &[]),

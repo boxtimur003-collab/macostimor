@@ -237,3 +237,238 @@ pub unsafe fn run() {
     gtk_widget_show_all(win);
     gtk_main();
 }
+
+#[cfg_attr(target_os = "linux", link(name = "gtk-3"))]
+extern "C" {
+    fn gtk_window_close(win: Widget);
+    fn gtk_separator_new(orientation: i32) -> Widget;
+}
+unsafe extern "C" fn lost_focus(win: Widget, _event: Widget, _data: Widget) -> i32 {
+    gtk_window_close(win);
+    0
+}
+unsafe extern "C" fn escape(win: Widget, event: Widget, _data: Widget) -> i32 {
+    let mut key = 0;
+    gdk_event_get_keyval(event, &mut key);
+    if key == 0xff1b {
+        gtk_window_close(win);
+        return 1;
+    }
+    0
+}
+#[cfg_attr(target_os = "linux", link(name = "gdk-3"))]
+extern "C" {
+    fn gdk_event_get_keyval(event: Widget, key: *mut u32) -> i32;
+}
+unsafe fn present(win: Widget, popup: bool) {
+    type Callback = unsafe extern "C" fn(Widget, Widget, Widget) -> i32;
+    for (signal, cb) in [
+        ("key-press-event", escape as Callback),
+        ("focus-out-event", lost_focus as Callback),
+    ] {
+        if !popup && signal == "focus-out-event" {
+            continue;
+        }
+        g_signal_connect_data(
+            win,
+            s(signal).as_ptr(),
+            std::mem::transmute::<Callback, unsafe extern "C" fn(Widget, Widget)>(cb),
+            null_mut(),
+            None,
+            0,
+        );
+    }
+    g_signal_connect_data(win, c"destroy".as_ptr(), close, null_mut(), None, 0);
+    gtk_widget_show_all(win);
+    gtk_window_present(win);
+    gtk_main();
+}
+fn session(cmdline: &str, home: bool) -> &'static str {
+    if !cmdline.split_whitespace().any(|v| v == "boot=live") {
+        return "Установленная система";
+    }
+    if home {
+        "Live · /home на отдельном томе"
+    } else if cmdline.split_whitespace().any(|v| v == "persistence") {
+        "Live · том /home не подключён"
+    } else {
+        "Live · временный сеанс"
+    }
+}
+fn current_session() -> &'static str {
+    let cmd = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    session(
+        &cmd,
+        mounts
+            .lines()
+            .any(|l| l.split_ascii_whitespace().nth(4) == Some("/home")),
+    )
+}
+#[test]
+fn live_session() {
+    assert_eq!(
+        session("quiet boot=live nopersistence", false),
+        "Live · временный сеанс"
+    );
+    assert!(session("boot=live persistence", false).contains("не подключён"));
+    assert!(session("boot=live persistence", true).contains("отдельном"));
+    assert_eq!(session("quiet", true), "Установленная система");
+}
+pub unsafe fn system_menu() {
+    if gtk_init_check(null_mut(), null_mut()) == 0 {
+        return;
+    }
+    load_css();
+    let win = gtk_window_new(0);
+    settings::transparent(win);
+    gtk_window_set_title(win, s("Системное меню").as_ptr());
+    gtk_widget_set_name(win, c"controls-window".as_ptr());
+    gtk_window_set_decorated(win, 0);
+    gtk_window_set_keep_above(win, 1);
+    gtk_window_set_skip_taskbar_hint(win, 1);
+    gtk_window_set_resizable(win, 0);
+    gtk_window_move(win, 8, 36);
+    let col = gtk_box_new(1, 1);
+    gtk_widget_set_name(col, c"system-menu".as_ptr());
+    gtk_widget_set_size_request(col, 298, -1);
+    gtk_container_add(win, col);
+    label(col, current_session(), "session-caption");
+    for (i, (name, key, cmd, icon)) in [
+        (
+            "Об этом компьютере",
+            "",
+            "timor-center --about",
+            "computer-symbolic",
+        ),
+        (
+            "Системные настройки",
+            "Win + I",
+            "timor-center",
+            "preferences-system-symbolic",
+        ),
+        (
+            "Рабочий стол и Dock",
+            "Win + B",
+            "timor-center --dock",
+            "video-display-symbolic",
+        ),
+        ("Виджеты", "Win + W", "timor-widgets", "view-grid-symbolic"),
+        (
+            "Магазин приложений",
+            "",
+            "timor-center --store",
+            "system-software-install-symbolic",
+        ),
+        (
+            "Обновления",
+            "Win + U",
+            "timor-center --updates",
+            "view-refresh-symbolic",
+        ),
+        (
+            "Восстановление",
+            "Win + R",
+            "timor-restore",
+            "document-revert-symbolic",
+        ),
+        (
+            "Заблокировать",
+            "Win + L",
+            "timor-lock",
+            "system-lock-screen-symbolic",
+        ),
+        (
+            "Завершение работы…",
+            "",
+            "timor-center --power",
+            "system-shutdown-symbolic",
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        if matches!(i, 1 | 4 | 7) {
+            add(col, gtk_separator_new(0), false)
+        }
+        let b = gtk_button_new();
+        let row = gtk_box_new(0, 10);
+        gtk_container_add(b, row);
+        add(
+            row,
+            gtk_image_new_from_icon_name(s(icon).as_ptr(), 1),
+            false,
+        );
+        label(row, name, "menu-title");
+        add(row, gtk_box_new(0, 0), true);
+        label(row, key, "tiny");
+        g_signal_connect_data(
+            b,
+            c"clicked".as_ptr(),
+            run_action,
+            s(cmd).into_raw().cast(),
+            Some(free_string),
+            0,
+        );
+        add(col, b, false);
+    }
+    present(win, true);
+}
+pub unsafe fn about() {
+    if gtk_init_check(null_mut(), null_mut()) == 0 {
+        return;
+    }
+    load_css();
+    let win = gtk_window_new(0);
+    gtk_window_set_title(win, s("Об этом компьютере").as_ptr());
+    gtk_window_set_position(win, 1);
+    gtk_window_set_icon_name(win, c"computer".as_ptr());
+    gtk_window_set_default_size(
+        win,
+        528,
+        (gdk_screen_get_height(gdk_screen_get_default()) - 130).clamp(360, 550),
+    );
+    let header = settings::header(win, gtk_box_new(0, 0), 115);
+    label(header, "Об этом компьютере", "top-title");
+    let col = gtk_box_new(1, 12);
+    gtk_widget_set_name(col, c"about-surface".as_ptr());
+    gtk_container_set_border_width(col, 18);
+    gtk_container_add(win, settings::scroll(col));
+    let hero = gtk_box_new(0, 16);
+    add(col, hero, false);
+    add(
+        hero,
+        gtk_image_new_from_file(c"/usr/share/backgrounds/timor/thumb-night.png".as_ptr()),
+        false,
+    );
+    let info = gtk_box_new(1, 7);
+    add(hero, info, true);
+    label(
+        info,
+        concat!("Timor OS ", env!("CARGO_PKG_VERSION")),
+        "about-name",
+    );
+    label(info, "Debian 13   ·   x86-64", "description");
+    label(info, current_session(), "title");
+    let rows = preferences::panel(
+        col,
+        &[
+            "device",
+            "cpu",
+            "memory",
+            "graphics",
+            "resolution",
+            "kernel",
+            "profile",
+        ],
+    );
+    preferences::visit(&rows, true);
+    actions(
+        col,
+        &[
+            ("Обновления", "timor-center --updates"),
+            ("Восстановление", "timor-restore"),
+        ],
+    );
+    present(win, false);
+}

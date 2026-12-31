@@ -23,8 +23,12 @@ scrollbar slider {border-radius:10px;min-width:5px;min-height:5px;}
 tooltip {border-radius:9px;}
 .xfce4-panel#XfcePanelWindow {background-color:@timor_panel;color:@timor_ink; border:none;}
 .xfce4-panel button {color:@timor_ink; text-shadow:0 1px 2px alpha(black,.25);border-radius:6px; padding:1px 4px; background:transparent; box-shadow:none; border:none;}
-.xfce4-panel button:hover {background:alpha(@timor_ink,0.11);}
-.xfce4-panel #clock-button label {font-weight:500; padding:0 6px;}
+.xfce4-panel button:hover, .xfce4-panel button:checked {background:alpha(@timor_ink,0.15);}
+.xfce4-panel menubar {background:transparent; font:500 13px Inter; padding:0 3px;}
+.xfce4-panel menubar > menuitem {color:@timor_ink; padding:3px 7px; border-radius:6px;}
+.xfce4-panel menubar > menuitem:hover {background:alpha(@timor_ink,.15);}
+.xfce4-panel #clock-button label {font:500 13px Inter;}
+.xfce4-panel #clock-button label {padding:0 6px;}
 .thunar .sidebar,#locations {background-color:alpha(@theme_fg_color,0.045);border-right:1px solid alpha(@theme_fg_color,0.07);}
 .thunar .sidebar row {border-radius:7px; padding:5px;}
 .thunar toolbar {padding:5px;}

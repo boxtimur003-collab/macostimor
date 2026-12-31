@@ -112,3 +112,13 @@
 }
 #edge-options #segment-on {background:alpha(@timor_accent,.085);border-color:@timor_accent;color:@timor_accent;box-shadow:none;}
 #segment:focus, #segment-on:focus {outline:1px solid alpha(@theme_fg_color,.6);outline-offset:-3px;}
+
+#system-menu {background:alpha(@theme_bg_color,.98);border:1px solid alpha(@theme_fg_color,.15);border-radius:15px;padding:6px;}
+#system-menu button {border:none;border-radius:8px;min-height:26px;padding:3px 10px;box-shadow:none;background:none;}
+#system-menu button:hover, #system-menu button:focus {background:@timor_accent;color:white;}
+#system-menu #menu-title {font:500 13px Inter;}
+#system-menu separator {margin:4px 10px;min-height:1px;background:alpha(@theme_fg_color,.12);}
+#session-caption {font:500 12px Inter;opacity:.72;padding:7px 10px;}
+#about-surface {background:@theme_bg_color;border-radius:0 0 15px 15px;}
+#about-name {font:600 23px Inter;}
+#about-surface button {border-radius:10px;}

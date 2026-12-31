@@ -22,25 +22,7 @@ case "$1" in
        sleep 1
     fi
     exec xfce4-clipman-history;;
-  about)
-    model=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo 'ПК')
-    cpu=$(awk -F ': ' '/model name/{print $2;exit}' /proc/cpuinfo)
-    mem=$(awk '/MemTotal/{printf "%.1f", $2/1048576}' /proc/meminfo)
-    screen=$(xrandr --current | awk '/\*/{print $1;exit}')
-    status='Установленная система'
-    if grep -qw 'boot=live' /proc/cmdline; then
-      status='Временный сеанс'
-      if mountpoint -q /home; then status='Домашняя папка на отдельном томе'; fi
-    fi
-    exec zenity --info --no-markup --title='Об этом компьютере' --width=405 --text="Timor OS  0.9.5   ·   Берег
-$model
-$cpu
-$mem ГБ памяти   ·   $screen
-$(lspci | grep -m1 -E 'VGA|3D controller' | cut -d: -f3-)
-Linux $(uname -r)
-
-$status
-$(powerprofilesctl get 2>/dev/null || true)";;
+  about) exec timor-center --about;;
   energy|balanced|performance)
     mode=$1
     [[ $mode == energy ]] && mode=power-saver

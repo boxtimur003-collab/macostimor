@@ -3,7 +3,7 @@ set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 # No network or third party software is added from this hook.
-for tool in thunar xfce4-screensaver-command rofi xcape xfconf-query xrandr \
+for tool in timor-grid firefox-esr galculator orage engrampa xfce4-notes thunar xfce4-screensaver-command rofi xcape xfconf-query xrandr \
     dbus-run-session timor-session timor-lock timor-center timor-apps timor-look mousepad nm-applet Xorg \
     timor-setting timor-preview timor-effects timor-action xfce4-notes powerprofilesctl picom qalc \
     timor-install timor-restore lsblk findmnt zenity timor-package xfce4-terminal python3 gnome-software gio wmctrl playerctl brightnessctl pactl parec stdbuf mpv catfish xfce4-clipman flatpak blueman-sendto deja-dup; do
@@ -17,7 +17,7 @@ if [[ -x /usr/bin/calamares ]]; then
     # Route launcher entries through the Live medium check and confirmation.
     sed -i 's|^Exec=.*|Exec=timor-install|;s|^Name=.*|Name=Install Timor OS|;s|^Name\[ru\]=.*|Name[ru]=Установить Timor OS|' /usr/share/applications/calamares-install-debian.desktop
     sed -i 's/^prompt-install:.*/prompt-install: true/' /etc/calamares/settings.conf
-    sed -i -E 's/^( +)(productName|shortProductName):.*/\1\2: Timor OS/; s/^( +)(versionedName|shortVersionedName):.*/\1\2: Timor OS 0.9.5/' /etc/calamares/branding/debian/branding.desc
+    sed -i -E 's/^( +)(productName|shortProductName):.*/\1\2: Timor OS/; s/^( +)(versionedName|shortVersionedName):.*/\1\2: Timor OS 1.0.0/' /etc/calamares/branding/debian/branding.desc
     echo 'Verified Calamares and Timor installer launcher'
 fi
 test -f /usr/share/xsessions/xfce.desktop
@@ -61,4 +61,4 @@ systemctl set-default graphical.target
 rsvg-convert /usr/share/plymouth/themes/timor/line.svg -o /usr/share/plymouth/themes/timor/line.png
 plymouth-set-default-theme timor
 update-initramfs -u -k all
-printf '%s\n' 'Timor OS Live 0.9.5' >/etc/timor-release
+printf '%s\n' 'Timor OS Live 1.0.0' >/etc/timor-release

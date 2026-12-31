@@ -16,7 +16,7 @@ fn safe(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(|c| c.is_control())
 }
 // Index the other keyboard layout once per label, without changing the displayed name.
-fn alternate(name: &str) -> String {
+pub(super) fn alternate(name: &str) -> String {
     const US: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,.\x60";
     const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
     name.to_lowercase()

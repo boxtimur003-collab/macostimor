@@ -106,6 +106,10 @@ def run(iso, mode, out, tmp):
                     closed=changed(menu,'closed',12)
                     if difference(before,closed)>difference(before,menu)*0.55:
                         raise RuntimeError('Second Super tap did not return to desktop')
+                    key('meta_l','f1')
+                    panel=changed(closed,'system-menu',1.7)
+                    key('esc')
+                    changed(panel,'menu-closed',1.7)
                     key('meta_l','j')
                     visualizer=changed(closed,'spectrum',5)
                     key('esc')

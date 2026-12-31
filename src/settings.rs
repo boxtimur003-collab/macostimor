@@ -231,13 +231,22 @@ pub(super) unsafe fn scroll(child: Widget) -> Widget {
     gtk_container_add(w, child);
     w
 }
-unsafe extern "C" fn opacity(w: Widget, data: Widget) {
-    let amount = gtk_range_get_value(w);
+pub(super) fn density() -> u8 {
+    std::fs::read_to_string(layout::dir().join("opacity"))
+        .ok()
+        .and_then(|v| v.trim().parse::<u8>().ok())
+        .filter(|v| (60..=100).contains(v))
+        .unwrap_or(97)
+}
+pub(super) unsafe fn set_density(data: Widget, amount: f64) {
     let css = s(&format!(
         "#sidebar,#lamps,#locations {{background-color:alpha(@theme_bg_color,{:.2});}}",
         amount / 100.
     ));
     gtk_css_provider_load_from_data(data, css.as_ptr(), -1, null_mut());
+}
+unsafe extern "C" fn opacity(w: Widget, data: Widget) {
+    set_density(data, gtk_range_get_value(w));
 }
 unsafe extern "C" fn save_alpha(w: Widget, _: Widget) {
     if let Some(home) = std::env::var_os("HOME") {
@@ -282,12 +291,7 @@ unsafe fn appearance(page: Widget) {
     gtk_scale_set_draw_value(slider, 0);
     gtk_widget_set_size_request(slider, 213, 28);
     add(r, slider, false);
-    let level = std::env::var_os("HOME")
-        .and_then(|h| {
-            std::fs::read_to_string(std::path::PathBuf::from(h).join(".config/timor/opacity")).ok()
-        })
-        .and_then(|v| v.parse::<u8>().ok())
-        .unwrap_or(89);
+    let level = density();
     gtk_range_set_value(slider, level as f64);
     let css = gtk_css_provider_new();
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), css, 640);
@@ -302,7 +306,11 @@ unsafe fn appearance(page: Widget) {
     );
     opacity(slider, css);
     g_object_unref(css);
-    label(panel, "Фон боковых панелей", "description");
+    label(
+        panel,
+        "Плотность боковых панелей в настройках и «Файлах»",
+        "description",
+    );
     label(page, "Тема", "section");
     accents(page);
 }

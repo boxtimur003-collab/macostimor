@@ -66,9 +66,9 @@ test -f chroot.packages.live && cp chroot.packages.live /out/packages.txt
 if [ ! -s /out/packages.txt ]; then
     chroot chroot dpkg-query -W >/out/packages.txt
 fi
-mv "$iso" /out/Timor-OS-0.9.5-amd64.iso
+mv "$iso" /out/Timor-OS-1.0.0-amd64.iso
 cd /out
-sha256sum Timor-OS-0.9.5-amd64.iso >SHA256SUMS.txt
+sha256sum Timor-OS-1.0.0-amd64.iso >SHA256SUMS.txt
 cat SHA256SUMS.txt
 # The FAT32 bundle remains Live-only, without the ISO's offline package archive.
 python3 /source/scripts/usb.py /build/binary /usb "$params"

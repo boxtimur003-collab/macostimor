@@ -16,7 +16,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("wall", "auto"),
     ("accent", "#176def"),
     ("effects", "normal"),
-    ("opacity", "89"),
+    ("opacity", "97"),
     ("panel-radio", "true"),
     ("panel-focus", "true"),
     ("panel-power", "true"),

@@ -152,7 +152,7 @@ light=(SRC/'assets/dock.theme').read_text(encoding="utf-8").replace("69;;67;;90;
 write('usr/share/plank/themes/Timor-Light/dock.theme',light)
 write(SKEL+'gtk-3.0/timor-colors.css',"""@define-color timor_accent #176def;
 @define-color timor_ink #ffffff;
-@define-color timor_panel rgba(40,39,39,0.46);
+@define-color timor_panel rgba(16,23,41,0.57);
 """)
 write('etc/default/zramswap','ALGO=lz4\nPERCENT=20\nPRIORITY=100')
 write(SKEL+'autostart/xfce4-notes-autostart.desktop','[Desktop Entry]\nType=Application\nName=Notes\nHidden=true')
@@ -262,7 +262,7 @@ prop(panels,'dark-mode',True)
 top=prop(panels,'panel-1')
 prop(top,'position','p=6;x=0;y=0')
 prop(top,'position-locked',True)
-for key,val in [('size',30),('length',100),('icon-size',20)]:prop(top,key,val,'uint')
+for key,val in [('size',31),('length',100),('icon-size',18)]:prop(top,key,val,'uint')
 plugins=prop(panel,'plugins')
 ids=[]
 def plugin(kind):
@@ -274,27 +274,23 @@ def launcher(title,execute,icon):
     name='timor-'+str(len(ids))+'.desktop'
     prop(p,'items',[name])
     write(SKEL+'xfce4/panel/launcher-'+str(len(ids))+'/'+name,desktop(title,execute,icon))
-launcher('Системные настройки','timor-center','preferences-system-symbolic')
+launcher('Системное меню','timor-center --menu','timor-menu')
 plugin('appmenu')
-plugin('windowmenu')
-prop(plugin('separator'),'style',0,'uint')
 spacer=plugin('separator')
 prop(spacer,'expand',True)
 prop(spacer,'style',0,'uint')
 prop(plugin('systray'),'square-icons',True)
-plugin('xkb')
+prop(plugin('xkb'),'display-type',1,'uint')
 plugin('notification-plugin')
-launcher('Виджеты','timor-widgets','view-grid-symbolic')
 launcher('Поиск','timor-search','system-search-symbolic')
 launcher('Пункт управления','timor-control','timor-control')
 plugin('pulseaudio')
 plugin('power-manager-plugin')
 clock=plugin('clock')
 prop(clock,'mode',2,'uint')
-prop(clock,'digital-time-format','%a, %e %b    %H:%M')
+prop(clock,'digital-time-format','%a, %e %b   %H:%M')
 prop(clock,'digital-layout',3,'uint')
 launcher('Заблокировать сеанс','timor-lock','system-lock-screen-symbolic')
-launcher('Выключить или перезагрузить','timor-center --power','system-shutdown-symbolic')
 prop(top,'plugin-ids',ids)
 save(panel)
 # Xfce also uses this template if the user's panel channel has not been loaded yet.

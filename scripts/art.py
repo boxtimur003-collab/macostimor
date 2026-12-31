@@ -67,3 +67,31 @@ def draw(write):
     <path d="M30 43H98L93 98Q91 106 84 106H44Q37 106 35 98Z" fill="#637792"/>
     <path d="M27 33H101M52 23H76" stroke="#4c617e" stroke-linecap="round" stroke-width="8"/>
     <path d="M49 56L51 91M64 56V91M79 56L77 91" stroke="#f0f8ff" stroke-width="6" stroke-linecap="round"/>""")
+    write('usr/share/icons/hicolor/scalable/apps/timor-menu.svg',"""<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+    <g fill="white"><rect x="2" y="2" width="8" height="8" rx="2.3"/><rect x="13" y="2" width="8" height="8" rx="2.3"/>
+    <rect x="2" y="13" width="8" height="8" rx="2.3"/><rect x="13" y="13" width="8" height="8" rx="2.3"/></g></svg>""")
+    icon('calc','#55637b','#202635',"""
+    <rect x="22" y="20" width="84" height="22" rx="6" fill="#c6e7de"/>
+    <path d="M92 26V36" stroke="#51696a" stroke-width="4"/>"""+
+    ''.join(f'<rect x="{x}" y="{y}" width="16" height="15" rx="5" fill="{("#ffad34" if x==89 else "#eff5ff")}"/>' for x in [23,45,67,89] for y in [50,70,90]))
+    icon('edit','#fff','#dde5f1',"""
+    <path d="M25 35H99M25 53H83M25 71H64M25 89H46" stroke="#869db3" stroke-width="5" stroke-linecap="round"/>
+    <g transform="rotate(35 85 65)"><rect x="75" y="17" width="20" height="77" rx="5" fill="#ffb823"/>
+    <path d="M75 92H95L85 110Z" fill="#46332a"/><rect x="75" y="27" width="20" height="8" fill="#df6635"/></g>""")
+    icon('zip','#ffda7c','#da8134',"""
+    <rect x="27" y="17" width="74" height="91" rx="8" fill="#fff5df"/>
+    <path d="M60 17V65M69 25V65" stroke="#886046" stroke-width="9" stroke-dasharray="8 8"/>
+    <rect x="51" y="61" width="26" height="32" rx="6" fill="#755343"/><circle cx="64" cy="82" r="5" fill="#fff5df"/>""")
+    icon('widget','#6eaffc','#5659df',"""
+    <rect x="22" y="24" width="84" height="34" rx="9" fill="#fff"/>
+    <rect x="22" y="65" width="38" height="37" rx="8" fill="#78e0d3"/><rect x="67" y="65" width="39" height="37" rx="8" fill="#ffda91"/>
+    <circle cx="40" cy="41" r="9" fill="#597df1"/><path d="M60 41H90" stroke="#bbc4de" stroke-width="6" stroke-linecap="round"/>""")
+    icon('find','#51dafe','#1066d9',"""
+    <circle cx="54" cy="52" r="29" fill="#ffffff" fill-opacity=".12" stroke="white" stroke-width="10"/>
+    <path d="M76 75L102 101" stroke="white" stroke-width="13" stroke-linecap="round"/>""")
+    icon('update','#6bdbb2','#068577',"""
+    <path d="M27 60A38 38 0 0 1 97 44M101 68A38 38 0 0 1 31 84" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+    <path d="M105 23L104 55L73 50M23 104L24 72L55 77" fill="white"/>""")
+    icon('repair','#b283fe','#5744b9',"""
+    <path d="M29 51A38 38 0 1 1 29 78" stroke="white" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <path d="M12 38L26 67L51 44Z" fill="white"/><path d="M65 41V65L80 74" stroke="#fff" stroke-width="8" stroke-linecap="round" fill="none"/>""")
