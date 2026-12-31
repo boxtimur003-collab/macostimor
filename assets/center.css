@@ -79,6 +79,11 @@
 #system-window notebook {border:none;background:@theme_bg_color;}
 #system-window notebook tab {font:12px Inter;min-height:22px;padding:2px 10px;}
 
+#store-row { padding:9px 13px; background:alpha(@theme_fg_color,.038); border-radius:12px; }
+#store-row:hover { background:alpha(@theme_fg_color,.065); }
+#store-hero { padding:22px 18px; border-radius:16px; background:linear-gradient(115deg,alpha(@timor_accent,.16),alpha(@timor_accent,.035)); }
+#store-title { font:600 20px Inter; }
+#store-section { font:600 15px Inter; margin:9px 3px 4px; }
 #photo-canvas { background: #17181b; border: 0; }
 #photo-info { padding: 10px 12px; font: 13px Inter; color: alpha(@theme_fg_color,.8); }
 #photo-viewer button { border-radius: 9px; padding: 5px 10px; }

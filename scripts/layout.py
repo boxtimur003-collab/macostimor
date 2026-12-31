@@ -200,6 +200,7 @@ ExecStart=/usr/local/bin/timor-center --desktop-widgets
 Restart=on-failure
 RestartSec=3s
 """)
+write('usr/share/applications/timor-updates.desktop',desktop('Обновления','timor-center --updates','system-software-update'))
 write('usr/share/applications/timor-widgets.desktop',desktop('Виджеты рабочего стола','timor-widgets','preferences-desktop'))
 write('usr/share/applications/timor-restore.desktop',desktop('Данные и копии','timor-restore','document-save-as'))
 write('usr/share/applications/timor-share.desktop',desktop('Передать по Bluetooth','blueman-sendto','bluetooth'))
@@ -302,7 +303,7 @@ docks=['timor-files','timor-apps','firefox-esr','timor-notes','timor-calendar','
 for key,title,cmd,show in [
  ('files','Файлы','timor-files %f',True),('notes','Заметки','xfce4-notes',False),
  ('calendar','Календарь','orage',False),('photos','Фотографии','timor-center --photos %f',True),
- ('video','Медиаплеер','celluloid',False),('store','Магазин','gnome-software',False),
+ ('video','Медиаплеер','celluloid',False),('store','Магазин приложений','timor-center --store',True),
  ('trash','Корзина','thunar trash:///',False),('search','Поиск','timor-search',True),
  ('control','Пункт управления','timor-control',True),('profile','Режим работы','timor-profile',True),
  ('term','Терминал','xfce4-terminal',False)]:

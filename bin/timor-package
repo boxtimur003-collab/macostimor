@@ -1,0 +1,27 @@
+#!/bin/bash
+# Runs only on a user-initiated action, in a visible terminal.
+set -eu
+action=$1
+app=${2:-}
+if [[ $action == install || $action == remove || $action == update ]];then
+    [[ $app =~ ^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*){2,}$ ]] || exit 2
+fi
+case "$action" in
+  connect)
+    echo "Подключить Flathub для текущего пользователя?"
+    echo "Источник — https://dl.flathub.org/repo/flathub.flatpakrepo"
+    read -r -p "Введите да для подтверждения   " answer
+    [[ $answer == да || $answer == yes ]] || exit 0
+    args=(remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo);;
+  install) args=(install --user --app flathub "$app");;
+  update) args=(update --user --app "$app");;
+  all) args=(update --user);;
+  remove) args=(uninstall --user --app "$app");;
+  *) exit 2;;
+esac
+echo "Flatpak  ·  Только для текущего пользователя"
+if ! flatpak "${args[@]}"; then
+    echo "Действие отменено или не выполнено. Проверьте сеть и свободное место."
+    read -r -p "Нажмите Enter, чтобы вернуться в магазин." answer || true
+    exit 1
+fi

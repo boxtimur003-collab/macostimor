@@ -36,6 +36,7 @@ jobs:
         run: |
           python3 scripts/verify.py
           python3 -B scripts/test_usb.py
+          python3 -B scripts/test_live_version.py
           for script in bin/* scripts/*.sh scripts/*.chroot; do bash -n "$script"; done
       - name: Compile Rust and test the interface on Debian 13
         run: docker build --progress=plain -t timor-live-builder .
@@ -47,6 +48,9 @@ jobs:
           docker rm "$id"
           test -s screenshots/gtk/gallery.png
           test -s screenshots/gtk/photos.png
+          test -s screenshots/gtk/store.png
+          test -s screenshots/gtk/store-search.png
+          test -s screenshots/gtk/updates.png
           test -s screenshots/gtk/controls.png
           test -s screenshots/gtk/launcher.png
           test -s screenshots/gtk/spotlight.png
@@ -77,11 +81,11 @@ jobs:
       - name: Boot the ISO in QEMU using BIOS
         id: bios
         timeout-minutes: 9
-        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.7.0-amd64.iso bios
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.8.0-amd64.iso bios
       - name: Boot the ISO in QEMU using UEFI
         if: always() && !cancelled() && steps.bios.outcome != 'skipped'
         timeout-minutes: 9
-        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.7.0-amd64.iso uefi
+        run: /usr/bin/python3 scripts/boot.py out/Timor-OS-0.8.0-amd64.iso uefi
       - name: Boot the FAT32 file bundle as a virtual USB stick
         id: usb
         if: always() && !cancelled() && env.INSTALLER != 'true' && steps.bios.outcome != 'skipped'

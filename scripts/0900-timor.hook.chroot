@@ -6,7 +6,7 @@ export LC_ALL=C.UTF-8
 for tool in thunar xfce4-screensaver-command rofi xcape xfconf-query xrandr \
     dbus-run-session timor-session timor-lock timor-center timor-apps timor-look mousepad nm-applet Xorg \
     timor-setting timor-preview timor-effects timor-action xfce4-notes powerprofilesctl picom qalc \
-    gio wmctrl playerctl brightnessctl pactl mpv catfish xfce4-clipman flatpak blueman-sendto deja-dup; do
+    timor-package xfce4-terminal python3 gnome-software gio wmctrl playerctl brightnessctl pactl mpv catfish xfce4-clipman flatpak blueman-sendto deja-dup; do
     command -v "$tool" >/dev/null || { echo "Missing command $tool"; exit 1; }
 done
 timor-center --check
@@ -51,4 +51,4 @@ systemctl set-default graphical.target
 rsvg-convert /usr/share/plymouth/themes/timor/line.svg -o /usr/share/plymouth/themes/timor/line.png
 plymouth-set-default-theme timor
 update-initramfs -u -k all
-printf '%s\n' 'Timor OS Live 0.7.0' >/etc/timor-release
+printf '%s\n' 'Timor OS Live 0.8.0' >/etc/timor-release

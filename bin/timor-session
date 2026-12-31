@@ -21,6 +21,7 @@ shortcut '<Super>space' timor-search
 shortcut '<Super>e' timor-files
 shortcut '<Super>a' timor-control
 shortcut '<Super>i' timor-center
+shortcut '<Super>u' 'timor-center --updates'
 shortcut '<Super>w' timor-widgets
 shortcut '<Super>r' timor-restore
 shortcut '<Super>f' catfish

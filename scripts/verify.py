@@ -136,6 +136,10 @@ with tempfile.TemporaryDirectory() as work:
     assert mime['inode/directory'] == 'timor-files.desktop;'
     assert all('Celluloid.desktop;' in value for k, value in mime.items() if k.startswith('video/'))
     assert 'video/mp4' in mime
+    for app in ('store','updates'):
+        assert section(stage/f'usr/share/applications/timor-{app}.desktop','Desktop Entry')['Exec'] == f'timor-center --{app}'
+    assert (stage/'usr/local/bin/timor-package').is_file()
+    assert '<Super>u' in read(stage/'usr/local/bin/timor-session')
     photos = section(stage/'usr/share/applications/timor-photos.desktop', 'Desktop Entry')
     assert photos['Exec'] == 'timor-center --photos %f'
     for fmt in ['image/jpeg','image/png','image/bmp']:

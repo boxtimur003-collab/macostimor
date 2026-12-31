@@ -5,7 +5,7 @@ RUN apt-get -o Acquire::Retries=4 update && apt-get -o Acquire::Retries=4 instal
     isolinux syslinux-common syslinux-utils grub-efi-amd64-bin grub-pc-bin xorriso \
     squashfs-tools dosfstools mtools xz-utils zstd gzip bzip2 fakeroot \
     python3 cargo rustc gcc libc6-dev libgtk-3-dev pkg-config \
-    xvfb xauth xdotool python3-gi gir1.2-gtk-3.0 dbus-x11 librsvg2-common rofi papirus-icon-theme fonts-inter
+    xvfb xauth xdotool python3-gi gir1.2-gtk-3.0 dbus-x11 librsvg2-common rofi flatpak papirus-icon-theme fonts-inter
 WORKDIR /source
 COPY assets/*.rasi assets/
 RUN useradd -m -s /bin/bash timor-test \

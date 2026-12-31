@@ -74,6 +74,50 @@ python3 scripts/capture.py controls
 xdotool key --clearmodifiers Escape
 wait "$pid"
 timor-setting set panel-media true
+phase=store
+echo "GUI test $phase"
+(
+    mkdir "$XDG_RUNTIME_DIR/store-test"
+    export PATH="$XDG_RUNTIME_DIR/store-test:$PATH"
+    cat > "$XDG_RUNTIME_DIR/store-test/flatpak" <<'MOCK'
+#!/bin/bash
+printf '%s\n' "$*" > "$XDG_RUNTIME_DIR/flatpak.call"
+MOCK
+    chmod +x "$XDG_RUNTIME_DIR/store-test/flatpak"
+    if timor-package install --invalid; then exit 1; fi
+    printf 'нет\n' | timor-package connect
+    test ! -f "$XDG_RUNTIME_DIR/flatpak.call"
+    timor-package install org.gimp.GIMP
+    test "$(cat "$XDG_RUNTIME_DIR/flatpak.call")" = 'install --user --app flathub org.gimp.GIMP'
+)
+flatpak list --user --app --columns=application,name,version,description
+flatpak remotes --user --columns=name,url
+timor-center --store &
+pid=$!
+store_id=$(timeout 12s xdotool search --sync --onlyvisible --name '^Магазин приложений$' | head -n 1)
+test -n "$store_id"
+xdotool windowfocus --sync "$store_id"
+sleep .65
+python3 scripts/capture.py store
+xdotool type --clearmodifiers --delay 35 'Firefox'
+sleep .35
+python3 scripts/capture.py store-search
+xdotool key --clearmodifiers ctrl+4
+sleep .45
+kill -0 "$pid"
+python3 scripts/capture.py updates
+python3 - <<'CHECK_STORE'
+import os
+from gi.repository import GdkPixbuf
+def pixels(name):
+    p = os.path.join(os.environ["XDG_RUNTIME_DIR"], "screens", name + ".png")
+    return GdkPixbuf.Pixbuf.new_from_file(p).get_pixels()
+frames = list(map(pixels, ("store", "store-search", "updates")))
+for before, after in zip(frames, frames[1:]):
+    assert sum(a != b for a,b in zip(before[::12], after[::12])) > 800, "Store did not visibly change"
+CHECK_STORE
+kill "$pid"
+wait "$pid" || true
 phase=power
 echo "GUI test $phase"
 /overlay/usr/local/bin/timor-center --power &

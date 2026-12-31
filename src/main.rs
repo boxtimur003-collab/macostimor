@@ -12,6 +12,7 @@ mod prism;
 mod quick;
 mod settings;
 mod silk;
+mod store;
 mod widgets;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::io::{BufWriter, Write};
@@ -310,7 +311,7 @@ static PAGES: &[Page] = &[
                 "Приложения",
                 "Магазин и обновления",
                 "timor-store",
-                &["gnome-software"],
+                &["timor-center", "--store"],
             ),
             Tile(
                 "Хранилище",
@@ -701,6 +702,8 @@ fn main() {
         Some("--desktop-widgets") => unsafe { widgets::run() },
         Some("--power") => unsafe { power::run() },
         Some("--control") => unsafe { quick::run() },
+        Some("--store") => unsafe { store::run(false) },
+        Some("--updates") => unsafe { store::run(true) },
         Some("--files") => unsafe { files::run() },
         Some("--photos") => unsafe { files::photos::run() },
         Some("--index") => orbit::index(),
